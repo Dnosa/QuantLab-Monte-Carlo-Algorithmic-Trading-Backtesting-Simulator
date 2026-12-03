@@ -1,4 +1,4 @@
-"""Background task status querying endpoints."""
+﻿"""Background task status querying endpoints."""
 
 import json
 from typing import Any, Dict
@@ -22,7 +22,7 @@ async def get_task_status(task_id: str) -> TaskStatusResponse:
     """Retrieve the current execution state, results, or error for an asynchronous task."""
     # First check Redis status store
     try:
-        r = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+        r = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True, socket_connect_timeout=0.5, socket_timeout=0.5)
         cached_data = r.get(f"quantlab:task:{task_id}")
         if cached_data:
             state = json.loads(cached_data)
@@ -72,3 +72,4 @@ async def get_task_status(task_id: str) -> TaskStatusResponse:
             status="unknown",
             error=f"Error inspecting task: {str(e)}",
         )
+

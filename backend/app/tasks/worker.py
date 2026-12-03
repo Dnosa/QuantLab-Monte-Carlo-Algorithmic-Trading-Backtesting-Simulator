@@ -1,28 +1,42 @@
-"""Celery background task definitions for backtesting, Monte Carlo simulations, and reports."""
+"""Celery tasks. Backtest and Monte Carlo run the real engine on plain, serialisable inputs.
+
+Optimisation and report generation are NOT implemented yet: they fail with an explicit
+``NotImplementedError`` (status ``failed``) instead of returning fabricated output.
+"""
 
 import json
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
 import redis
+
 from app.config import settings
+from app.engine.backtest import run_backtest as _engine_backtest
+from app.engine.metrics import compute_metrics, periods_per_year
+from app.engine.monte_carlo import run_monte_carlo as _engine_monte_carlo
+from app.engine.strategies import generate_signals
 from app.tasks.celery_app import celery_app
 
 
 def get_redis_sync_client() -> redis.Redis:
-    """Get synchronous Redis client for Celery worker state persistence."""
-    return redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    """Synchronous Redis client with short timeouts so an offline Redis never blocks work."""
+    return redis.Redis.from_url(
+        settings.REDIS_URL, decode_responses=True,
+        socket_connect_timeout=0.5, socket_timeout=0.5,
+    )
 
 
 def update_task_state(
-    task_id: str,
+    task_id: Optional[str],
     status: str,
-    data: Dict[str, Any] | None = None,
-    error: str | None = None,
+    data: Optional[Dict[str, Any]] = None,
+    error: Optional[str] = None,
 ) -> None:
-    """Store task status and progress update in Redis."""
+    """Store task status (pending/running/completed/failed) in Redis; best effort."""
+    if not task_id:
+        return
     try:
-        r = get_redis_sync_client()
-        key = f"quantlab:task:{task_id}"
         payload = {
             "task_id": task_id,
             "status": status,
@@ -30,106 +44,89 @@ def update_task_state(
             "data": data or {},
             "error": error,
         }
-        r.set(key, json.dumps(payload), ex=86400)  # 24-hour expiration
+        get_redis_sync_client().set(f"quantlab:task:{task_id}", json.dumps(payload), ex=86400)
     except Exception:
-        # Fall back if Redis is offline during test environments
-        pass
+        pass  # Redis offline (e.g. unit tests); Celery's own result backend still tracks state
+
+
+def _run_with_state(task: Any, fn: Any) -> Dict[str, Any]:
+    task_id = task.request.id
+    update_task_state(task_id, "running")
+    try:
+        result = fn()
+    except Exception as exc:
+        update_task_state(task_id, "failed", error=str(exc))
+        raise
+    update_task_state(task_id, "completed", result)
+    return result
 
 
 @celery_app.task(bind=True, name="app.tasks.worker.run_backtest")
-def run_backtest(self: Any, config_id: str, user_id: str) -> Dict[str, Any]:
-    """Execute strategy backtesting asynchronously."""
-    task_id = self.request.id
-    update_task_state(task_id, "running", {"config_id": config_id, "user_id": user_id})
+def run_backtest(
+    self: Any,
+    dataset_path: str,
+    timeframe: str,
+    strategy_type: str,
+    parameters: Dict[str, Any],
+    initial_capital: float = 10_000.0,
+    commission_rate: float = 0.0,
+    slippage_rate: float = 0.0,
+    position_fraction: float = 1.0,
+    trading_days_per_year: float = 252.0,
+) -> Dict[str, Any]:
+    """Backtest a strategy on a validated parquet dataset; returns metrics and trade returns."""
 
-    try:
-        # Simulation execution placeholder
-        result = {
-            "task_id": task_id,
-            "config_id": config_id,
-            "status": "completed",
-            "message": "Backtest executed successfully",
-        }
-        update_task_state(task_id, "completed", result)
-        return result
-    except Exception as exc:
-        update_task_state(task_id, "failed", error=str(exc))
-        raise exc
+    def work() -> Dict[str, Any]:
+        df = pd.read_parquet(dataset_path)
+        signals = generate_signals(strategy_type, df, parameters)
+        res = _engine_backtest(
+            df, signals, initial_capital=initial_capital, commission_rate=commission_rate,
+            slippage_rate=slippage_rate, position_fraction=position_fraction,
+        )
+        metrics = compute_metrics(
+            res.equity, res.trades, initial_capital=initial_capital,
+            periods_per_year_=periods_per_year(timeframe, trading_days_per_year),
+        )
+        return {"metrics": metrics, "trade_returns": [t.return_pct for t in res.trades]}
+
+    return _run_with_state(self, work)
 
 
 @celery_app.task(bind=True, name="app.tasks.worker.run_monte_carlo")
 def run_monte_carlo(
-    self: Any, backtest_run_id: str, num_simulations: int = 1000
+    self: Any,
+    trade_returns: List[float],
+    initial_capital: float,
+    num_simulations: int = 1000,
+    method: str = "bootstrap",
+    seed: Optional[int] = None,
+    ruin_drawdown: float = 0.5,
 ) -> Dict[str, Any]:
-    """Execute Monte Carlo risk simulations asynchronously."""
-    task_id = self.request.id
-    update_task_state(
-        task_id,
-        "running",
-        {"backtest_run_id": backtest_run_id, "num_simulations": num_simulations},
+    """Monte Carlo robustness analysis over per-trade returns."""
+    return _run_with_state(
+        self,
+        lambda: _engine_monte_carlo(
+            trade_returns, initial_capital=initial_capital, num_simulations=num_simulations,
+            method=method, seed=seed, ruin_drawdown=ruin_drawdown,
+        ),
     )
-
-    try:
-        result = {
-            "task_id": task_id,
-            "backtest_run_id": backtest_run_id,
-            "num_simulations": num_simulations,
-            "status": "completed",
-            "message": "Monte Carlo simulation completed",
-        }
-        update_task_state(task_id, "completed", result)
-        return result
-    except Exception as exc:
-        update_task_state(task_id, "failed", error=str(exc))
-        raise exc
 
 
 @celery_app.task(bind=True, name="app.tasks.worker.run_optimization")
-def run_optimization(
-    self: Any, strategy_id: str, parameter_ranges: Dict[str, Any]
-) -> Dict[str, Any]:
-    """Execute parameter optimization run asynchronously."""
-    task_id = self.request.id
-    update_task_state(
-        task_id,
-        "running",
-        {"strategy_id": strategy_id, "parameter_ranges": parameter_ranges},
-    )
+def run_optimization(self: Any, *args: Any, **kwargs: Any) -> Dict[str, Any]:
+    """Not implemented yet - fails explicitly rather than returning fake output."""
 
-    try:
-        result = {
-            "task_id": task_id,
-            "strategy_id": strategy_id,
-            "status": "completed",
-            "message": "Optimization completed successfully",
-        }
-        update_task_state(task_id, "completed", result)
-        return result
-    except Exception as exc:
-        update_task_state(task_id, "failed", error=str(exc))
-        raise exc
+    def work() -> Dict[str, Any]:
+        raise NotImplementedError("Strategy optimisation is not implemented yet")
+
+    return _run_with_state(self, work)
 
 
 @celery_app.task(bind=True, name="app.tasks.worker.generate_report")
-def generate_report(self: Any, run_id: str, report_format: str = "pdf") -> Dict[str, Any]:
-    """Generate exportable performance analytics report."""
-    task_id = self.request.id
-    update_task_state(
-        task_id,
-        "running",
-        {"run_id": run_id, "report_format": report_format},
-    )
+def generate_report(self: Any, *args: Any, **kwargs: Any) -> Dict[str, Any]:
+    """Not implemented yet - fails explicitly rather than returning fake output."""
 
-    try:
-        result = {
-            "task_id": task_id,
-            "run_id": run_id,
-            "format": report_format,
-            "status": "completed",
-            "message": "Report generated successfully",
-        }
-        update_task_state(task_id, "completed", result)
-        return result
-    except Exception as exc:
-        update_task_state(task_id, "failed", error=str(exc))
-        raise exc
+    def work() -> Dict[str, Any]:
+        raise NotImplementedError("Report generation is not implemented yet")
+
+    return _run_with_state(self, work)
