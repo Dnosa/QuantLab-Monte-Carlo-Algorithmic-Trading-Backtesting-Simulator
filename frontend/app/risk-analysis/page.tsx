@@ -1,155 +1,136 @@
-'use client';
+﻿'use client';
 
-import React from "react";
+import React, { useState } from "react";
 import Card from "@/components/ui/Card";
-import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
-import {
-  ShieldAlert,
-  Sliders,
-  TrendingDown,
-  Activity,
-  PieChart,
-  BarChart2,
-  AlertTriangle,
-  Info,
-} from "lucide-react";
+import { Field, inputClass } from "@/components/ui/Field";
+import AuthGate from "@/components/auth/AuthGate";
+import PlotlyChart from "@/components/charts/PlotlyChart";
+import { useBacktestRuns } from "@/lib/hooks";
+import { dateTime, num, pct, signClass } from "@/lib/format";
+import { ShieldAlert } from "lucide-react";
 
-export default function RiskAnalysisPage() {
-  const riskCategories = [
-    {
-      title: "Value at Risk (VaR)",
-      subtitle: "Capital at risk over defined holding periods",
-      metrics: [
-        { label: "Historical VaR (95%)", value: "—", desc: "Empirical percentile loss" },
-        { label: "Parametric VaR (99%)", value: "—", desc: "Gaussian assumption" },
-        { label: "Cornish-Fisher VaR", value: "—", desc: "Adjusted for skew & kurtosis" },
-      ],
-    },
-    {
-      title: "Tail Risk & Expected Shortfall",
-      subtitle: "Conditional expectation beyond VaR cutoff",
-      metrics: [
-        { label: "Conditional VaR / CVaR (95%)", value: "—", desc: "Expected tail shortfall" },
-        { label: "Return Distribution Skewness", value: "—", desc: "Asymmetry of returns" },
-        { label: "Excess Kurtosis", value: "—", desc: "Fat-tail probability weight" },
-      ],
-    },
-    {
-      title: "Risk-Adjusted Performance Ratios",
-      subtitle: "Excess return relative to risk dimensions",
-      metrics: [
-        { label: "Sharpe Ratio (Annualized)", value: "—", desc: "Risk-free rate: 4.5%" },
-        { label: "Sortino Ratio", value: "—", desc: "Downside deviation denominator" },
-        { label: "Calmar Ratio", value: "—", desc: "CAGR divided by Max Drawdown" },
-        { label: "Omega Ratio", value: "—", desc: "Probability weighted gain/loss" },
-      ],
-    },
-    {
-      title: "Exposure & Factor Sensitivities",
-      subtitle: "Gross exposure, market beta, and concentration",
-      metrics: [
-        { label: "Market Beta (vs SPY)", value: "—", desc: "Covariance relative to market" },
-        { label: "Max Consecutive Losses", value: "—", desc: "Peak drawdown run length" },
-        { label: "Gross Leverage", value: "—", desc: "Peak invested margin" },
-        { label: "Underwater Duration", value: "—", desc: "Days to recover high-water mark" },
-      ],
-    },
-  ];
+function RiskAnalysis() {
+  const runs = useBacktestRuns();
+  const done = runs.items.filter((r) => r.status === "completed");
+  const [runId, setRunId] = useState("");
+  const run = done.find((r) => r.id === runId) ?? done[0];
+
+  let drawdown: number[] | null = null;
+  if (run) {
+    let peak = -Infinity;
+    drawdown = run.results.equity_curve.values.map((v) => {
+      peak = Math.max(peak, v);
+      return (v / peak - 1) * 100;
+    });
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-xl bg-[#1a1d27] border border-[#2a2d3a]">
-        <div>
-          <h2 className="text-lg font-bold text-[#e4e4e7] tracking-tight">
-            Quantitative Risk & Exposure Analysis
-          </h2>
-          <p className="text-xs text-[#9ca3af] mt-1 max-w-xl">
-            Audit portfolio fragility, non-normal return distributions, expected shortfall, and factor sensitivities across multi-regime environments.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Sliders className="w-3.5 h-3.5 text-blue-400" />}
-          >
-            Confidence: 95%
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<ShieldAlert className="w-3.5 h-3.5" />}
-          >
-            Compute Risk Report
-          </Button>
-        </div>
+      <div className="p-5 rounded-xl bg-[#1a1d27] border border-[#2a2d3a]">
+        <h2 className="text-lg font-bold text-[#e4e4e7] tracking-tight">Risk Analysis</h2>
+        <p className="text-xs text-[#9ca3af] mt-1 max-w-2xl">
+          Drawdown and tail-risk statistics computed from a backtest&apos;s equity curve and trades.
+        </p>
       </div>
 
-      {/* Main Empty State */}
-      <Card>
-        <EmptyState
-          icon={ShieldAlert}
-          title="Risk Analysis"
-          description="Analyse risk metrics including VaR, CVaR, Sharpe ratio, and drawdown analysis. Run a historical backtest to compute risk analytics."
-          badge="No Risk Data Computed"
-          action={{
-            label: "Run Backtest",
-            href: "/backtesting",
-          }}
-          secondaryAction={{
-            label: "Define Strategy",
-            href: "/strategy-lab",
-          }}
-        />
-      </Card>
-
-      {/* 4 Risk Categories Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {riskCategories.map((cat, idx) => (
-          <Card
-            key={idx}
-            title={cat.title}
-            subtitle={cat.subtitle}
-            hoverEffect
-          >
-            <div className="space-y-3">
-              {cat.metrics.map((m, mIdx) => (
-                <div
-                  key={mIdx}
-                  className="flex items-center justify-between p-3 rounded-lg bg-[#0f1117] border border-[#2a2d3a]"
-                >
-                  <div>
-                    <span className="text-xs font-medium text-[#e4e4e7] block">
-                      {m.label}
-                    </span>
-                    <span className="text-[11px] text-[#6b7280]">
-                      {m.desc}
-                    </span>
-                  </div>
-                  <span className="text-base font-semibold text-[#9ca3af] font-mono">
-                    {m.value}
-                  </span>
-                </div>
+      {!run ? (
+        <Card>
+          <EmptyState
+            icon={ShieldAlert}
+            title="No backtest to analyse"
+            description="Risk metrics are derived from completed backtests. Run one first."
+            action={{ label: "Go to Backtesting", href: "/backtesting" }}
+          />
+        </Card>
+      ) : (
+        <div className="space-y-6" data-testid="risk-result">
+          <Field label="Backtest run">
+            <select className={`${inputClass} max-w-md`} value={run.id} onChange={(e) => setRunId(e.target.value)} aria-label="Backtest run">
+              {done.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {dateTime(r.completed_at)} Â· {r.results.strategy_type} {JSON.stringify(r.results.parameters)}
+                </option>
               ))}
-            </div>
-          </Card>
-        ))}
-      </div>
+            </select>
+          </Field>
 
-      {/* Informational Guidance Banner */}
-      <div className="p-4 rounded-xl bg-[#1a1d27]/60 border border-[#2a2d3a] flex items-start gap-3">
-        <Info className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" />
-        <div className="text-xs space-y-1">
-          <span className="font-semibold text-[#e4e4e7]">
-            Institutional Risk Model Notes:
-          </span>
-          <p className="text-[#9ca3af]">
-            QuantLab utilizes Cornish-Fisher expansions to correct standard parametric Value at Risk for skewness and excess kurtosis observed in financial asset returns. For fat-tailed asset classes (crypto, leveraged futures), Conditional Value at Risk (Expected Shortfall) is the authoritative risk standard.
-          </p>
+          <Card title="Drawdown" subtitle={`Max ${pct(run.results.metrics.max_drawdown)} Â· longest underwater ${run.results.metrics.max_drawdown_duration_bars} bars`}>
+            <PlotlyChart
+              testId="drawdown-chart"
+              data={[
+                {
+                  x: run.results.equity_curve.timestamps,
+                  y: drawdown ?? [],
+                  type: "scatter",
+                  mode: "lines",
+                  fill: "tozeroy",
+                  fillcolor: "rgba(239,68,68,0.15)",
+                  line: { color: "#ef4444", width: 1.5 },
+                  name: "Drawdown",
+                },
+              ]}
+              layout={{ showlegend: false, yaxis: { ticksuffix: "%" } }}
+            />
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card title="Historical VaR / CVaR" subtitle="Per bar, empirical, as a loss fraction of equity">
+              {Object.keys(run.results.metrics.historical_var_per_bar).length === 0 ? (
+                <p className="text-xs text-[#6b7280]">Not enough bars to estimate tail risk.</p>
+              ) : (
+                <table className="w-full text-left text-xs" data-testid="var-table">
+                  <thead>
+                    <tr className="border-b border-[#2a2d3a] text-[#9ca3af]">
+                      <th className="pb-2 font-semibold">Confidence</th>
+                      <th className="pb-2 font-semibold text-right">VaR</th>
+                      <th className="pb-2 font-semibold text-right">CVaR</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(run.results.metrics.historical_var_per_bar).map(([lvl, v]) => (
+                      <tr key={lvl} className="border-b border-[#2a2d3a]/50">
+                        <td className="py-2">{pct(Number(lvl), 0)}</td>
+                        <td className="py-2 text-right font-mono">{pct(v.var)}</td>
+                        <td className="py-2 text-right font-mono">{pct(v.cvar)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Card>
+            <Card title="Risk-adjusted performance" subtitle={`Annualised with ${num(run.results.metrics.periods_per_year, 0)} bars/year`}>
+              <dl className="grid grid-cols-2 gap-y-2 text-xs">
+                {[
+                  ["Annualised volatility", pct(run.results.metrics.annualized_volatility), undefined],
+                  ["Sharpe", num(run.results.metrics.sharpe_ratio), undefined],
+                  ["Sortino", num(run.results.metrics.sortino_ratio), undefined],
+                  ["Calmar", num(run.results.metrics.calmar_ratio), undefined],
+                  ["Total return", pct(run.results.metrics.total_return), run.results.metrics.total_return],
+                  ["Max drawdown", pct(run.results.metrics.max_drawdown), run.results.metrics.max_drawdown],
+                ].map(([k, v, s]) => (
+                  <React.Fragment key={String(k)}>
+                    <dt className="text-[#9ca3af]">{k}</dt>
+                    <dd className={`text-right font-mono ${signClass(s as number | undefined)}`}>{v}</dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+              {run.results.warnings.map((w, i) => (
+                <p key={i} className="text-xs text-[#f59e0b] mt-3">âš  {w}</p>
+              ))}
+            </Card>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
+
+export default function RiskAnalysisPage() {
+  return (
+    <AuthGate>
+      <RiskAnalysis />
+    </AuthGate>
+  );
+}
+

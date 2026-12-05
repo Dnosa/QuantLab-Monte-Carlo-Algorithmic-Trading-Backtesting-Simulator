@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React from "react";
 import dynamic from "next/dynamic";
@@ -43,25 +43,8 @@ export const EquityChart: React.FC<EquityChartProps> = ({
             </span>
           </div>
           <p className="text-xs text-[#6b7280] mt-0.5">
-            Cumulative strategy equity vs. benchmark asset
+            Strategy equity from a completed backtest
           </p>
-        </div>
-
-        {/* Timeframe selector pills */}
-        <div className="flex items-center gap-1 bg-[#0f1117] p-1 rounded-lg border border-[#2a2d3a] self-start sm:self-auto">
-          {["1D", "1W", "1M", "3M", "1Y", "ALL"].map((period, idx) => (
-            <button
-              key={period}
-              type="button"
-              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                idx === 5
-                  ? "bg-[#1a1d27] text-white shadow-sm border border-[#2a2d3a]"
-                  : "text-[#6b7280] hover:text-[#e4e4e7]"
-              }`}
-            >
-              {period}
-            </button>
-          ))}
         </div>
       </div>
 
@@ -88,7 +71,7 @@ export const EquityChart: React.FC<EquityChartProps> = ({
                           y: benchmarkPoints.map((d) => d.y),
                           type: "scatter" as const,
                           mode: "lines" as const,
-                          name: "Benchmark (SPY)",
+                          name: "Benchmark",
                           line: {
                             color: "#6b7280",
                             width: 1.5,
@@ -158,7 +141,7 @@ export const EquityChart: React.FC<EquityChartProps> = ({
               No Backtest Data Available
             </h4>
             <p className="text-xs text-[#9ca3af] max-w-sm mt-1 mb-4">
-              Upload historical market data and execute a backtest run to view your strategy's equity curve, drawdowns, and benchmark comparison.
+              Upload historical market data and execute a backtest run to view your strategy&apos;s equity curve, drawdowns, and benchmark comparison.
             </p>
             <div className="flex items-center gap-3">
               <Link
@@ -184,3 +167,5 @@ export const EquityChart: React.FC<EquityChartProps> = ({
 };
 
 export default EquityChart;
+
+

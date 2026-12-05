@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+﻿import { expect, test } from "@playwright/test";
 
 const ROUTES = [
   { name: "Dashboard", href: "/", title: "Executive Dashboard" },
@@ -101,7 +101,7 @@ test.describe("responsive layout", () => {
   for (const r of ROUTES) {
     test(`no horizontal overflow on ${r.href}`, async ({ page }) => {
       await page.goto(r.href);
-      await page.waitForLoadState("networkidle");
+      await expect(page.locator("main")).toBeVisible();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
@@ -109,3 +109,4 @@ test.describe("responsive layout", () => {
     });
   }
 });
+

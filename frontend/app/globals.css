@@ -23,11 +23,7 @@
   --amber-glow: #f59e0b33;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
+/* Tailwind preflight already resets margin/padding/box-sizing. An unlayered reset here would\n   override every spacing utility (unlayered CSS beats @layer utilities in Tailwind v4). */
 
 html,
 body {
@@ -164,4 +160,5 @@ body {
 .animate-pulse-glow {
   animation: pulseGlow 3s ease-in-out infinite;
 }
+
 

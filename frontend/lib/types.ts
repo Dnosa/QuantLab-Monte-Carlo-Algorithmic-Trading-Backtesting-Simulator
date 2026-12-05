@@ -1,0 +1,138 @@
+export interface ApiUser {
+  id: string;
+  email: string;
+  display_name: string | null;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  user: ApiUser | null;
+}
+
+export type ValidationStatus = "pending" | "valid" | "invalid" | "warning";
+
+export interface ValidationIssue {
+  severity: string;
+  code: string;
+  message: string;
+}
+
+export interface ValidationReport {
+  is_valid: boolean;
+  status: ValidationStatus;
+  total_rows: number;
+  inferred_timeframe: string | null;
+  issues: ValidationIssue[];
+  summary: Record<string, number | null>;
+}
+
+export interface Dataset {
+  id: string;
+  timeframe: string;
+  start_date: string | null;
+  end_date: string | null;
+  row_count: number;
+  validation_status: ValidationStatus;
+  validation_report: ValidationReport | null;
+  original_file_path: string | null;
+  created_at: string;
+}
+
+export interface DatasetList {
+  items: Dataset[];
+  total: number;
+}
+
+export interface UploadResponse {
+  dataset: Dataset;
+  validation: ValidationReport;
+}
+
+export interface TailRisk {
+  var: number | null;
+  cvar: number | null;
+}
+
+export interface Metrics {
+  initial_capital: number;
+  final_equity: number | null;
+  total_return: number | null;
+  bars: number;
+  periods_per_year: number | null;
+  cagr: number | null;
+  max_drawdown: number;
+  max_drawdown_duration_bars: number;
+  annualized_volatility: number | null;
+  sharpe_ratio: number | null;
+  sortino_ratio: number | null;
+  calmar_ratio: number | null;
+  historical_var_per_bar: Record<string, TailRisk>;
+  num_trades: number;
+  win_rate: number | null;
+  average_win: number | null;
+  average_loss: number | null;
+  profit_factor: number | null;
+  expectancy_per_trade: number | null;
+  total_commission: number | null;
+  total_slippage_cost: number | null;
+}
+
+export interface BacktestResults {
+  strategy_type: string;
+  parameters: Record<string, unknown>;
+  timeframe: string;
+  bars_used: number;
+  metrics: Metrics;
+  equity_curve: { timestamps: string[]; values: number[] };
+  trade_returns: number[];
+  warnings: string[];
+  assumptions: string[];
+}
+
+export interface BacktestRun {
+  id: string;
+  config_id: string;
+  status: "pending" | "running" | "completed" | "failed";
+  started_at: string | null;
+  completed_at: string | null;
+  results: BacktestResults;
+  error_message: string | null;
+}
+
+export interface Trade {
+  id: string;
+  entry_time: string;
+  exit_time: string | null;
+  direction: "long" | "short";
+  entry_price: number;
+  exit_price: number | null;
+  quantity: number;
+  pnl: number;
+  commission: number;
+  slippage: number;
+}
+
+export interface MonteCarloResults {
+  method: "bootstrap" | "shuffle";
+  num_simulations: number;
+  num_trades: number;
+  seed: number | null;
+  initial_capital: number;
+  final_equity: { mean: number; std: number; percentiles: Record<string, number> };
+  max_drawdown: { mean: number; percentiles: Record<string, number> };
+  probability_of_profit: number;
+  ruin_drawdown_threshold: number;
+  probability_of_ruin: number;
+  confidence_levels: Record<string, { worst_case_total_return: number; worst_case_max_drawdown: number }>;
+  equity_fan: { trade_index: number[]; p5: number[]; p25: number[]; p50: number[]; p75: number[]; p95: number[] };
+}
+
+export interface MonteCarloRun {
+  id: string;
+  backtest_run_id: string;
+  num_simulations: number;
+  status: string;
+  results: MonteCarloResults;
+}

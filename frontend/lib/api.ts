@@ -1,4 +1,4 @@
-export interface ApiResponse<T = unknown> {
+﻿export interface ApiResponse<T = unknown> {
   data: T;
   status: number;
   message?: string;
@@ -7,6 +7,21 @@ export interface ApiResponse<T = unknown> {
 export interface ApiRequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
   token?: string;
+}
+
+/** Pull a human-readable message out of a FastAPI error body ({detail: string | [{msg}]}). */
+export function extractMessage(data: unknown, fallback: string): string {
+  if (data && typeof data === "object") {
+    const d = data as { detail?: unknown; message?: unknown };
+    if (typeof d.detail === "string") return d.detail;
+    if (Array.isArray(d.detail)) {
+      return d.detail
+        .map((e) => (e && typeof e === "object" && "msg" in e ? String((e as { msg: unknown }).msg) : String(e)))
+        .join("; ");
+    }
+    if (typeof d.message === "string") return d.message;
+  }
+  return fallback;
 }
 
 export class ApiError extends Error {
@@ -29,7 +44,7 @@ export class ApiClient {
     this.baseUrl =
       baseUrl ||
       (typeof process !== "undefined" && process.env.NEXT_PUBLIC_API_URL) ||
-      "http://localhost:8000/api";
+      "http://localhost:8000/api/v1";
     this.defaultHeaders = {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -87,11 +102,16 @@ export class ApiClient {
       const data = isJson ? await response.json() : await response.text();
 
       if (!response.ok) {
-        const errorMessage =
-          (isJson && data && typeof data === "object" && "message" in data)
-            ? String((data as { message: unknown }).message)
-            : `API request failed with status ${response.status}`;
-        throw new ApiError(errorMessage, response.status, data);
+        if (response.status === 401 && authToken && typeof window !== "undefined") {
+          // Expired/invalid session: drop it so the UI asks the user to sign in again.
+          localStorage.removeItem("quantlab_auth_token");
+          window.dispatchEvent(new Event("quantlab-auth-changed"));
+        }
+        throw new ApiError(
+          extractMessage(data, `API request failed with status ${response.status}`),
+          response.status,
+          data
+        );
       }
 
       return {
@@ -171,7 +191,7 @@ export class ApiClient {
 
       if (!response.ok) {
         throw new ApiError(
-          data?.message || `Upload failed with status ${response.status}`,
+          extractMessage(data, `Upload failed with status ${response.status}`),
           response.status,
           data
         );
@@ -195,3 +215,4 @@ export class ApiClient {
 
 export const api = new ApiClient();
 export default api;
+

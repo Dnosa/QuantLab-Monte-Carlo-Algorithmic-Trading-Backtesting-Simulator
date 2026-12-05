@@ -1,62 +1,70 @@
 'use client';
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
-import {
-  Upload,
-  Database,
-  FileSpreadsheet,
-  FileCode,
-  HardDrive,
-  Info,
-  CheckCircle2,
-  Calendar,
-  Layers,
-  Search,
-} from "lucide-react";
+import AuthGate from "@/components/auth/AuthGate";
+import api from "@/lib/api";
+import { useDatasets } from "@/lib/hooks";
+import { dateTime } from "@/lib/format";
+import type { UploadResponse } from "@/lib/types";
+import { Upload, Database, FileSpreadsheet, HardDrive, Info, Trash2 } from "lucide-react";
 
-export default function MarketDataPage() {
+const statusStyle: Record<string, string> = {
+  valid: "text-[#10b981] bg-emerald-500/10 border-emerald-500/20",
+  warning: "text-[#f59e0b] bg-amber-500/10 border-amber-500/20",
+  invalid: "text-[#ef4444] bg-red-500/10 border-red-500/20",
+  pending: "text-[#9ca3af] bg-[#222639] border-[#2a2d3a]",
+};
+
+function MarketData() {
+  const { items, loading, error, reload } = useDatasets();
   const [isDragging, setIsDragging] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [last, setLast] = useState<UploadResponse | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  async function upload(file: File) {
+    setBusy(true);
+    setUploadError(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const { data } = await api.upload<UploadResponse>("/market-data/upload", form);
+      setLast(data);
+      await reload();
+    } catch (e) {
+      setUploadError(e instanceof Error ? e.message : "Upload failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    if (!window.confirm("Delete this dataset and its stored files?")) return;
+    try {
+      await api.delete(`/market-data/datasets/${id}`);
+      if (last?.dataset.id === id) setLast(null);
+      await reload();
+    } catch (e) {
+      setUploadError(e instanceof Error ? e.message : "Delete failed");
+    }
+  }
 
   return (
     <div className="space-y-6">
-      {/* Page Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-xl bg-[#1a1d27] border border-[#2a2d3a]">
-        <div>
-          <h2 className="text-lg font-bold text-[#e4e4e7] tracking-tight">
-            Market Data Management
-          </h2>
-          <p className="text-xs text-[#9ca3af] mt-1 max-w-xl">
-            Import, validate, and manage tick-by-tick or OHLCV candlestick time series for backtesting and strategy evaluation.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Database className="w-3.5 h-3.5 text-blue-400" />}
-          >
-            Sample Datasets
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<Upload className="w-3.5 h-3.5" />}
-          >
-            Upload File
-          </Button>
-        </div>
+      <div className="p-5 rounded-xl bg-[#1a1d27] border border-[#2a2d3a]">
+        <h2 className="text-lg font-bold text-[#e4e4e7] tracking-tight">Market Data Management</h2>
+        <p className="text-xs text-[#9ca3af] mt-1 max-w-2xl">
+          Import OHLCV candles from CSV or Excel. Files are validated on ingestion; the original upload is preserved
+          unchanged and no missing prices are ever invented.
+        </p>
       </div>
 
-      {/* Upload Dropzone */}
       <Card
-        className={`border-2 border-dashed transition-all duration-200 cursor-pointer ${
-          isDragging
-            ? "border-blue-500 bg-blue-500/5 shadow-lg shadow-blue-500/10"
-            : "border-[#2a2d3a] hover:border-[#3b82f6]/60 bg-[#1a1d27]/40 hover:bg-[#1a1d27]/70"
-        }`}
+        className={`border-2 border-dashed ${isDragging ? "border-blue-500 bg-blue-500/5" : "border-[#2a2d3a]"}`}
         onDragOver={(e) => {
           e.preventDefault();
           setIsDragging(true);
@@ -65,112 +73,147 @@ export default function MarketDataPage() {
         onDrop={(e) => {
           e.preventDefault();
           setIsDragging(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f) void upload(f);
         }}
       >
-        <div className="flex flex-col items-center justify-center text-center py-10 px-4">
-          <div className="w-16 h-16 rounded-2xl bg-[#222639] border border-[#2a2d3a] flex items-center justify-center text-[#3b82f6] mb-4 shadow-inner shadow-blue-500/10">
-            <Upload className="w-8 h-8 stroke-[1.8]" />
+        <div className="flex flex-col items-center text-center py-8 px-4 gap-4">
+          <div className="w-14 h-14 rounded-2xl bg-[#222639] border border-[#2a2d3a] flex items-center justify-center text-[#3b82f6]">
+            <Upload className="w-7 h-7" />
           </div>
-
-          <h3 className="text-base font-semibold text-[#e4e4e7]">
-            Drag & drop your market data file here
-          </h3>
-          <p className="text-xs text-[#9ca3af] max-w-md mt-1 mb-5">
-            Upload CSV or Excel files containing timestamp, open, high, low, close, and volume columns.
-          </p>
-
-          {/* Supported Format Badges */}
-          <div className="flex flex-wrap items-center justify-center gap-2 mb-6">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#222639] text-[#e4e4e7] border border-[#2a2d3a]">
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-              CSV (.csv)
+          <div>
+            <h3 className="text-base font-semibold text-[#e4e4e7]">Drag &amp; drop a market data file</h3>
+            <p className="text-xs text-[#9ca3af] mt-1">
+              Required columns: timestamp, open, high, low, close. Optional: volume.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2 text-xs text-[#e4e4e7]">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#222639] border border-[#2a2d3a]">
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" /> CSV
             </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#222639] text-[#e4e4e7] border border-[#2a2d3a]">
-              <FileSpreadsheet className="w-3.5 h-3.5 text-blue-400" />
-              Excel (.xlsx, .xls)
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#222639] border border-[#2a2d3a]">
+              <FileSpreadsheet className="w-3.5 h-3.5 text-blue-400" /> Excel (.xlsx, .xls)
             </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#222639] text-[#e4e4e7] border border-[#2a2d3a]">
-              <FileCode className="w-3.5 h-3.5 text-purple-400" />
-              Apache Parquet (.parquet)
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#222639] text-[#e4e4e7] border border-[#2a2d3a]">
-              <HardDrive className="w-3.5 h-3.5 text-amber-400" />
-              Max 500 MB
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#222639] border border-[#2a2d3a]">
+              <HardDrive className="w-3.5 h-3.5 text-amber-400" /> Max 100 MB
             </span>
           </div>
-
-          <div className="flex items-center gap-3">
-            <Button variant="primary" size="md" leftIcon={<Upload className="w-4 h-4" />}>
-              Browse Local Files
-            </Button>
-          </div>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".csv,.txt,.xlsx,.xls"
+            className="hidden"
+            data-testid="file-input"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void upload(f);
+              e.target.value = "";
+            }}
+          />
+          <Button isLoading={busy} leftIcon={<Upload className="w-4 h-4" />} onClick={() => fileInput.current?.click()}>
+            Browse local files
+          </Button>
+          {uploadError && (
+            <p role="alert" className="text-xs text-[#ef4444]">
+              {uploadError}
+            </p>
+          )}
         </div>
       </Card>
 
-      {/* Dataset Inventory Section */}
-      <Card
-        title="Dataset Library"
-        subtitle="Active historical feeds ready for strategy backtesting"
-        icon={<Database className="w-4 h-4" />}
-        headerAction={
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#6b7280] absolute left-2.5 top-2 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search datasets..."
-              readOnly
-              className="w-48 h-8 pl-8 pr-3 text-xs rounded-lg bg-[#0f1117] border border-[#2a2d3a] text-[#e4e4e7] placeholder-[#6b7280] focus:outline-none"
-            />
+      {last && (
+        <Card title="Last upload: validation report" subtitle={`${last.validation.total_rows.toLocaleString()} rows · inferred timeframe ${last.validation.inferred_timeframe ?? "unknown"}`}>
+          <div data-testid="validation-report" className="space-y-2 text-xs">
+            <span className={`inline-block px-2 py-0.5 rounded border ${statusStyle[last.validation.status]}`}>
+              {last.validation.status}
+            </span>
+            {last.validation.issues.length === 0 ? (
+              <p className="text-[#9ca3af]">No issues detected.</p>
+            ) : (
+              <ul className="space-y-1">
+                {last.validation.issues.map((i, k) => (
+                  <li key={k} className={i.severity === "error" ? "text-[#ef4444]" : "text-[#f59e0b]"}>
+                    <span className="font-mono">{i.code}</span>: {i.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {last.validation.status === "invalid" && (
+              <p className="text-[#9ca3af]">Invalid datasets are stored for inspection but cannot be backtested.</p>
+            )}
           </div>
-        }
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#2a2d3a] text-[#9ca3af]">
-                <th className="pb-3 font-semibold">Symbol</th>
-                <th className="pb-3 font-semibold">Timeframe</th>
-                <th className="pb-3 font-semibold">Date Range</th>
-                <th className="pb-3 font-semibold">Records</th>
-                <th className="pb-3 font-semibold">File Size</th>
-                <th className="pb-3 font-semibold">Format</th>
-                <th className="pb-3 font-semibold text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {/* Empty state table row */}
-              <tr>
-                <td colSpan={7} className="py-12">
-                  <EmptyState
-                    icon={HardDrive}
-                    title="No datasets uploaded yet"
-                    description="Upload OHLCV price series or tick data to begin analysis and run backtests."
-                    badge="Library Empty"
-                    action={{
-                      label: "Upload First Dataset",
-                      icon: <Upload className="w-4 h-4" />,
-                      onClick: () => {},
-                    }}
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        </Card>
+      )}
+
+      <Card title="Dataset Library" subtitle="Your validated historical feeds" icon={<Database className="w-4 h-4" />}>
+        {error && <p role="alert" className="text-xs text-[#ef4444] mb-3">{error}</p>}
+        {loading ? (
+          <p className="text-xs text-[#6b7280]">Loading…</p>
+        ) : items.length === 0 ? (
+          <EmptyState
+            icon={HardDrive}
+            title="No datasets uploaded yet"
+            description="Upload an OHLCV file to begin analysis and run backtests."
+            badge="Library Empty"
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs" data-testid="dataset-table">
+              <thead>
+                <tr className="border-b border-[#2a2d3a] text-[#9ca3af]">
+                  <th className="pb-3 font-semibold">Timeframe</th>
+                  <th className="pb-3 font-semibold">Range</th>
+                  <th className="pb-3 font-semibold">Rows</th>
+                  <th className="pb-3 font-semibold">Status</th>
+                  <th className="pb-3 font-semibold">Uploaded</th>
+                  <th className="pb-3 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((d) => (
+                  <tr key={d.id} data-testid="dataset-row" className="border-b border-[#2a2d3a]/50">
+                    <td className="py-3 font-mono">{d.timeframe}</td>
+                    <td className="py-3">
+                      {dateTime(d.start_date)} → {dateTime(d.end_date)}
+                    </td>
+                    <td className="py-3 font-mono">{d.row_count.toLocaleString()}</td>
+                    <td className="py-3">
+                      <span className={`px-2 py-0.5 rounded border ${statusStyle[d.validation_status]}`}>{d.validation_status}</span>
+                    </td>
+                    <td className="py-3">{dateTime(d.created_at)}</td>
+                    <td className="py-3 text-right">
+                      <button
+                        type="button"
+                        aria-label="Delete dataset"
+                        onClick={() => void remove(d.id)}
+                        className="p-1.5 rounded-md text-[#9ca3af] hover:text-[#ef4444] hover:bg-[#222639]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
 
-      {/* Validation Requirements Info Box */}
-      <div className="p-4 rounded-xl bg-[#1a1d27]/60 border border-[#2a2d3a] flex items-start gap-3">
-        <Info className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" />
-        <div className="text-xs space-y-1">
-          <span className="font-semibold text-[#e4e4e7]">
-            Data Schema & Quality Requirements:
-          </span>
-          <p className="text-[#9ca3af]">
-            Files must contain column headers for <code className="text-blue-400 font-mono">Timestamp</code> (ISO-8601 or UNIX epoch), <code className="text-blue-400 font-mono">Open</code>, <code className="text-blue-400 font-mono">High</code>, <code className="text-blue-400 font-mono">Low</code>, <code className="text-blue-400 font-mono">Close</code>, and <code className="text-blue-400 font-mono">Volume</code>. All rows are automatically scanned for missing ticks and zero-volume splits upon ingestion.
-          </p>
-        </div>
+      <div className="p-4 rounded-xl bg-[#1a1d27]/60 border border-[#2a2d3a] flex items-start gap-3 text-xs">
+        <Info className="w-5 h-5 text-blue-400 shrink-0" />
+        <p className="text-[#9ca3af]">
+          Validation checks OHLC integrity, duplicate timestamps (first kept), ordering, gaps and timezone (normalised to
+          UTC). Naive timestamps are assumed to be UTC.
+        </p>
       </div>
     </div>
+  );
+}
+
+export default function MarketDataPage() {
+  return (
+    <AuthGate>
+      <MarketData />
+    </AuthGate>
   );
 }

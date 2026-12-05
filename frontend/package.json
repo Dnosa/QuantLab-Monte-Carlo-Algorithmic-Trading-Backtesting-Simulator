@@ -24,6 +24,7 @@
     "@playwright/test": "^1.65.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/plotly.js": "^3.0.15",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
