@@ -84,7 +84,7 @@ class HistoricalDataset(BaseModel):
         nullable=True,
     )
     validation_status: Mapped[ValidationStatus] = mapped_column(
-        SQLEnum(ValidationStatus, name="validation_status_enum", native_enum=False),
+        SQLEnum(ValidationStatus, name="validation_status_enum", native_enum=False, values_callable=lambda e: [m.value for m in e]),
         default=ValidationStatus.PENDING,
         nullable=False,
         index=True,
@@ -115,3 +115,4 @@ class HistoricalDataset(BaseModel):
 
     def __repr__(self) -> str:
         return f"<HistoricalDataset {self.id} ({self.timeframe}) status={self.validation_status.value}>"
+
