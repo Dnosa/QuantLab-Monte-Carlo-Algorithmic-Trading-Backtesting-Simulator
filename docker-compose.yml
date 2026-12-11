@@ -1,6 +1,4 @@
-version: "3.9"
-
-services:
+﻿services:
   # ---- PostgreSQL ----
   postgres:
     image: postgres:16-alpine
@@ -90,10 +88,10 @@ services:
     build:
       context: ./frontend
       dockerfile: ../docker/frontend.Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
     container_name: quantlab-frontend
     restart: unless-stopped
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:${BACKEND_PORT:-8000}/api/v1
     ports:
       - "3000:3000"
     depends_on:
@@ -104,3 +102,4 @@ volumes:
   redis_data:
   upload_data:
   parquet_data:
+
