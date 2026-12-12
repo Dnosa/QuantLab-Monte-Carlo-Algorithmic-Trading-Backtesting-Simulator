@@ -163,6 +163,12 @@ quantlab/
 | `GET` | `/api/v1/market-data/datasets` | List user's datasets |
 | `GET` | `/api/v1/market-data/datasets/{id}` | Get dataset details |
 | `DELETE` | `/api/v1/market-data/datasets/{id}` | Delete a dataset |
+| `POST` | `/api/v1/backtests/run` | Run a backtest on a validated dataset (SMA crossover) |
+| `GET` | `/api/v1/backtests` | List your backtest runs |
+| `GET` | `/api/v1/backtests/{id}` | Run details: metrics, equity curve, assumptions |
+| `GET` | `/api/v1/backtests/{id}/trades` | Trades of a run |
+| `POST` | `/api/v1/monte-carlo/run` | Monte Carlo (bootstrap/shuffle) over a run's trades |
+| `GET` | `/api/v1/monte-carlo/{id}` | Get a Monte Carlo run |
 | `GET` | `/api/v1/tasks/{task_id}` | Get background task status |
 
 ---
@@ -170,14 +176,43 @@ quantlab/
 ## Testing
 
 ```bash
-# Backend tests
+# Backend unit + API tests (SQLite in-memory; no services needed)
 cd backend
 pytest -v
 
-# With coverage
-pytest --cov=app --cov-report=html
+# Frontend: type-check, lint, and Playwright (starts its own FastAPI on SQLite + a production build)
+cd frontend
+npx tsc --noEmit
+npm run lint
+npx playwright install chromium   # first time only
+npm run test:e2e
+
+# Live check of the real stack (PostgreSQL + Redis + containers)
+docker compose up -d --build
+python backend/scripts/smoke_postgres.py http://localhost:8000
 ```
 
+### Database migrations
+
+```bash
+cd backend
+# DATABASE_URL must point at PostgreSQL (docker compose up -d postgres redis)
+alembic upgrade head
+alembic check        # fails if the models and migrations have drifted apart
+```
+
+### Background tasks
+
+The Celery worker must consume every queue named in `backend/app/tasks/celery_app.py`
+(`backtests`, `monte_carlo`, `optimization`, `reports`); `docker-compose.yml` already does.
+`run_optimization` and `generate_report` are not implemented yet and fail explicitly.
+
+### Modelling assumptions
+
+Signals use the bar close and fill at the next bar's open; slippage is a proportional adverse
+move per fill; commission is a rate on notional; no leverage, margin, financing or spread.
+Sharpe/Sortino are annualised with `trading_days_per_year` (default 252; use 365 for crypto).
+Every backtest response lists its assumptions and warnings (e.g. too few trades).
 ---
 
 ## Contributing

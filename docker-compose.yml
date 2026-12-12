@@ -81,7 +81,8 @@
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+    # Must listen on every queue named in app/tasks/celery_app.py task_routes (plus the default).
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2 -Q backtests,monte_carlo,optimization,reports,celery
 
   # ---- Frontend (Next.js) ----
   frontend:

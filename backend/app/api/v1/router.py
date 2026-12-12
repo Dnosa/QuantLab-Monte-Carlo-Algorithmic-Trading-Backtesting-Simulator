@@ -1,4 +1,4 @@
-﻿"""API v1 master router aggregating all feature endpoints."""
+"""API v1 master router aggregating all feature endpoints."""
 
 from fastapi import APIRouter
 from app.api.v1 import auth, backtests, health, market_data, monte_carlo, tasks
