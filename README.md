@@ -169,6 +169,12 @@ quantlab/
 | `GET` | `/api/v1/backtests/{id}/trades` | Trades of a run |
 | `POST` | `/api/v1/monte-carlo/run` | Monte Carlo (bootstrap/shuffle) over a run's trades |
 | `GET` | `/api/v1/monte-carlo/{id}` | Get a Monte Carlo run |
+| `POST` | `/api/v1/prop-firm/profiles` | Create a challenge profile with your own rules |
+| `GET` | `/api/v1/prop-firm/profiles` | List your challenge profiles |
+| `DELETE` | `/api/v1/prop-firm/profiles/{id}` | Delete a profile |
+| `POST` | `/api/v1/prop-firm/simulate` | Replay a backtest's trades against a profile + Monte Carlo pass probability |
+| `GET` | `/api/v1/prop-firm/simulations` | List challenge simulations |
+| `GET` | `/api/v1/prop-firm/simulations/{id}` | Get a challenge simulation |
 | `GET` | `/api/v1/tasks/{task_id}` | Get background task status |
 
 ---
@@ -206,6 +212,10 @@ alembic check        # fails if the models and migrations have drifted apart
 The Celery worker must consume every queue named in `backend/app/tasks/celery_app.py`
 (`backtests`, `monte_carlo`, `optimization`, `reports`); `docker-compose.yml` already does.
 `run_optimization` and `generate_report` are not implemented yet and fail explicitly.
+
+### Prop-firm simulator assumptions
+
+Challenge rules are user-defined (QuantLab does not ship any firm's rulebook). Trades are applied when they close using their backtest return on equity; only realised P&L is checked (no floating drawdown, so results are optimistic). Days are UTC calendar days from the first trade. Paths that run out of trades before passing or breaching are reported as `incomplete`, never as passes.
 
 ### Modelling assumptions
 

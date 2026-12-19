@@ -1,8 +1,8 @@
-﻿'use client';
+'use client';
 
 import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
-import type { BacktestRun, Dataset, DatasetList } from "@/lib/types";
+import type { BacktestRun, Dataset, DatasetList, PropProfile } from "@/lib/types";
 
 interface Loaded<T> {
   items: T[];
@@ -58,3 +58,5 @@ export const useDatasets = (): Loaded<Dataset> =>
 export const useBacktestRuns = (): Loaded<BacktestRun> =>
   useList<BacktestRun>(async () => (await api.get<BacktestRun[]>("/backtests", { params: { limit: 100 } })).data);
 
+export const usePropProfiles = (): Loaded<PropProfile> =>
+  useList<PropProfile>(async () => (await api.get<PropProfile[]>("/prop-firm/profiles")).data);

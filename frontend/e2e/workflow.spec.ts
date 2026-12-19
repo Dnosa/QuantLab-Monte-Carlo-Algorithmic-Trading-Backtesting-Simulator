@@ -81,6 +81,26 @@ test.describe("full stack: upload -> backtest -> Monte Carlo -> risk", () => {
     await expect(page.getByTestId("var-table").locator("tbody tr")).toHaveCount(2);
     await expect(page.getByTestId("drawdown-chart").locator(".js-plotly-plot")).toBeVisible({ timeout: 30_000 });
 
+    // 6b. Prop-firm challenge: user-defined rules replayed against the same backtest.
+    await page.goto("/prop-firm");
+    await expect(page.getByTestId("no-profiles")).toBeVisible();
+    await page.getByRole("button", { name: /Fill a generic example/ }).click();
+    await page.getByLabel("Profile name").fill("E2E rules");
+    await page.getByTestId("save-profile").click();
+    await expect(page.getByTestId("profile-row")).toHaveCount(1);
+    await page.getByLabel("Simulations").fill("300");
+    await page.getByLabel("Seed").fill("5");
+    await page.getByTestId("run-prop-sim").click();
+    await expect(page.getByTestId("prop-result")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("prop-replay-status")).toHaveText(
+      /Passed|Incomplete|Daily loss limit breached|Total loss limit breached|Time limit expired/,
+    );
+    await expect(page.getByTestId("prop-pass-probability")).toHaveText(/^\d+\.\d%$/);
+    const probability = await page.getByTestId("prop-pass-probability").innerText();
+    await expect(page.getByTestId("prop-breakdown").locator(".js-plotly-plot")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("run-prop-sim").click(); // same seed -> same probability
+    await expect(page.getByTestId("prop-pass-probability")).toHaveText(probability);
+
     // 7. Signing out locks the private pages again.
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page.getByTestId("auth-form")).toBeVisible();
