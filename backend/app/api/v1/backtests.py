@@ -253,3 +253,217 @@ async def get_trades(run_id: uuid.UUID, current_user: User = Depends(get_current
         select(Trade).where(Trade.backtest_run_id == run_id).order_by(Trade.entry_time)
     )).scalars().all()
     return [TradeResponse.model_validate(t) for t in rows]
+
+
+class AsyncBacktestResponse(BaseModel):
+    run: BacktestRunResponse
+    task_id: str
+
+
+@router.post(
+    "/run-async",
+    response_model=AsyncBacktestResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Queue a backtest to run asynchronously on the Celery worker",
+)
+async def run_backtest_async_endpoint(
+    body: BacktestRunRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> AsyncBacktestResponse:
+    from app.tasks.worker import run_backtest_job, update_task_state
+
+    ds = (await db.execute(
+        select(HistoricalDataset).where(
+            HistoricalDataset.id == body.dataset_id,
+            HistoricalDataset.user_id == current_user.id,
+        )
+    )).scalar_one_or_none()
+    if ds is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Dataset not found")
+    if ds.validation_status == ValidationStatus.INVALID:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Dataset failed validation and cannot be backtested",
+        )
+
+    # Validate timeframe & strategy name early so bad requests fail immediately
+    try:
+        periods_per_year(ds.timeframe, body.trading_days_per_year)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    if body.strategy_type not in EA_STRATEGY_REGISTRY and body.strategy_type != "sma_crossover":
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown strategy_type '{body.strategy_type}'")
+
+    start, end = _utc(body.start_date), _utc(body.end_date)
+    name = f"{body.strategy_type} {json.dumps(body.parameters, sort_keys=True)}"
+    strategy = (await db.execute(
+        select(Strategy).where(
+            Strategy.user_id == current_user.id,
+            Strategy.name == name,
+            Strategy.strategy_type == body.strategy_type,
+        )
+    )).scalars().first()
+    if strategy is None:
+        strategy = Strategy(
+            user_id=current_user.id,
+            name=name,
+            strategy_type=body.strategy_type,
+            parameters=body.parameters,
+        )
+        db.add(strategy)
+        await db.flush()
+
+    config = BacktestConfig(
+        strategy_id=strategy.id,
+        dataset_id=ds.id,
+        user_id=current_user.id,
+        start_date=start.to_pydatetime() if start is not None else None,
+        end_date=end.to_pydatetime() if end is not None else None,
+        initial_capital=body.initial_capital,
+        commission_rate=body.commission_rate,
+        slippage_rate=body.slippage_rate,
+        settings={
+            "position_fraction": body.position_fraction,
+            "trading_days_per_year": body.trading_days_per_year,
+            "risk_free_rate": body.risk_free_rate,
+        },
+    )
+    db.add(config)
+    await db.flush()
+
+    run = BacktestRun(
+        config_id=config.id,
+        user_id=current_user.id,
+        status=BacktestStatus.PENDING,
+        results={"strategy_type": body.strategy_type, "parameters": body.parameters, "timeframe": ds.timeframe},
+    )
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+
+    try:
+        async_res = run_backtest_job.delay(
+            str(run.id),
+            str(ds.file_path),
+            ds.timeframe,
+            body.strategy_type,
+            body.parameters,
+            body.initial_capital,
+            body.commission_rate,
+            body.slippage_rate,
+            body.position_fraction,
+            body.trading_days_per_year,
+            body.risk_free_rate,
+            start.isoformat() if start is not None else None,
+            end.isoformat() if end is not None else None,
+            ds.validation_status == ValidationStatus.WARNING,
+        )
+    except Exception as exc:
+        run.status = BacktestStatus.FAILED
+        run.error_message = f"Task broker unavailable: {exc}"
+        await db.commit()
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Background worker broker (Redis) is unavailable. Use synchronous Run Backtest or start Redis + Celery.",
+        ) from exc
+
+    update_task_state(async_res.id, "pending", {"run_id": str(run.id)})
+    return AsyncBacktestResponse(run=BacktestRunResponse.model_validate(run), task_id=async_res.id)
+
+
+class CompareRequest(BaseModel):
+    run_ids: List[uuid.UUID] = Field(..., min_length=2, max_length=10)
+
+
+class CompareResponse(BaseModel):
+    runs: List[Dict[str, Any]]
+    normalized_equity: List[Dict[str, Any]]
+    correlation_matrix: Dict[str, Any]
+
+
+@router.post(
+    "/compare",
+    response_model=CompareResponse,
+    summary="Compare 2 to 10 completed backtest runs side by side with correlation matrix",
+)
+async def compare_runs(
+    body: CompareRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CompareResponse:
+    # Deduplicate while preserving order
+    unique_ids = list(dict.fromkeys(body.run_ids))
+    if len(unique_ids) < 2:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Select at least 2 distinct runs to compare")
+
+    rows = (await db.execute(
+        select(BacktestRun).where(
+            BacktestRun.id.in_(unique_ids),
+            BacktestRun.user_id == current_user.id,
+        )
+    )).scalars().all()
+    by_id = {r.id: r for r in rows}
+    ordered: List[BacktestRun] = []
+    for rid in unique_ids:
+        r = by_id.get(rid)
+        if r is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"Backtest run {rid} not found")
+        if r.status != BacktestStatus.COMPLETED:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"Backtest run {rid} is not completed")
+        ordered.append(r)
+
+    runs_out: List[Dict[str, Any]] = []
+    curves_out: List[Dict[str, Any]] = []
+    return_series: Dict[str, pd.Series] = {}
+
+    for r in ordered:
+        res = r.results or {}
+        m = res.get("metrics", {})
+        init_cap = float(m.get("initial_capital") or 10_000.0)
+        label = f"{res.get('strategy_type', 'run')} ({str(r.id)[:6]})"
+        runs_out.append({
+            "id": str(r.id),
+            "label": label,
+            "strategy_type": res.get("strategy_type"),
+            "parameters": res.get("parameters", {}),
+            "timeframe": res.get("timeframe"),
+            "completed_at": r.completed_at.isoformat() if r.completed_at else None,
+            "metrics": m,
+        })
+        eq = res.get("equity_curve", {})
+        ts_list = eq.get("timestamps", [])
+        vals = eq.get("values", [])
+        norm_vals = [float(v) / init_cap * 100.0 for v in vals] if init_cap > 0 else []
+        curves_out.append({"id": str(r.id), "label": label, "timestamps": ts_list, "values": norm_vals})
+        if len(vals) >= 3:
+            s = pd.Series(vals, index=pd.to_datetime(ts_list, utc=True)).pct_change().dropna()
+            return_series[str(r.id)] = s
+
+    # Pairwise Pearson correlation on exact overlapping timestamps (None if < 3 overlapping bars)
+    labels = [x["label"] for x in runs_out]
+    ids = [x["id"] for x in runs_out]
+    matrix: List[List[Optional[float]]] = []
+    for id_a in ids:
+        row_vals: List[Optional[float]] = []
+        for id_b in ids:
+            if id_a == id_b:
+                row_vals.append(1.0)
+                continue
+            sa, sb = return_series.get(id_a), return_series.get(id_b)
+            if sa is None or sb is None:
+                row_vals.append(None)
+                continue
+            joined = pd.concat([sa, sb], axis=1, join="inner").dropna()
+            if len(joined) < 3:
+                row_vals.append(None)
+                continue
+            corr = float(joined.iloc[:, 0].corr(joined.iloc[:, 1]))
+            row_vals.append(corr if np.isfinite(corr) else None)
+        matrix.append(row_vals)
+
+    return CompareResponse(
+        runs=runs_out,
+        normalized_equity=curves_out,
+        correlation_matrix={"labels": labels, "ids": ids, "values": matrix},
+    )

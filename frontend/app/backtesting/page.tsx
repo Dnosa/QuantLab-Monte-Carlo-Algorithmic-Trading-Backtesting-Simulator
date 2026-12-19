@@ -11,8 +11,8 @@ import MetricsGrid from "@/components/results/MetricsGrid";
 import api from "@/lib/api";
 import { useBacktestRuns, useDatasets } from "@/lib/hooks";
 import { dateTime, money, num, pct, signClass } from "@/lib/format";
-import type { BacktestRun, Trade } from "@/lib/types";
-import { BarChart3, History, Play, Sliders } from "lucide-react";
+import type { AsyncBacktestResponse, BacktestRun, Trade } from "@/lib/types";
+import { BarChart3, Clock, History, Play, Sliders } from "lucide-react";
 
 type StrategyType = "sma_crossover" | "liquidity_sweep" | "yield_trend";
 
@@ -74,11 +74,42 @@ function Backtesting() {
   const [days, setDays] = useState("252");
 
   const [busy, setBusy] = useState(false);
+  const [asyncBusy, setAsyncBusy] = useState(false);
+  const [pendingJob, setPendingJob] = useState<{ runId: string; taskId: string; status: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<BacktestRun | null>(null);
   const [trades, setTrades] = useState<Trade[]>([]);
 
   const chosen = datasetId || usable[0]?.id || "";
+
+  // Poll a queued background Celery backtest until it completes or fails
+  useEffect(() => {
+    if (!pendingJob) return;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      try {
+        const { data } = await api.get<BacktestRun>(`/backtests/${pendingJob.runId}`);
+        if (cancelled) return;
+        if (data.status === "completed") {
+          setPendingJob(null);
+          setSelected(data);
+          await runs.reload();
+        } else if (data.status === "failed") {
+          setPendingJob(null);
+          setError(data.error_message || "Background backtest failed");
+          await runs.reload();
+        } else {
+          setPendingJob((prev) => (prev ? { ...prev, status: data.status } : null));
+        }
+      } catch {
+        // transient poll error; retry next tick
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [pendingJob, runs]);
 
   useEffect(() => {
     if (!selected) return;
@@ -143,6 +174,29 @@ function Backtesting() {
       setError(err instanceof Error ? err.message : "Backtest failed");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function runAsync() {
+    setAsyncBusy(true);
+    setError(null);
+    try {
+      const { data } = await api.post<AsyncBacktestResponse>("/backtests/run-async", {
+        dataset_id: chosen,
+        strategy_type: strategyType,
+        parameters: buildParameters(),
+        initial_capital: Number(capital),
+        commission_rate: Number(commission) / 100,
+        slippage_rate: Number(slippage) / 100,
+        position_fraction: Number(fraction) / 100,
+        trading_days_per_year: Number(days),
+      });
+      setPendingJob({ runId: data.run.id, taskId: data.task_id, status: data.run.status });
+      await runs.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not queue background backtest");
+    } finally {
+      setAsyncBusy(false);
     }
   }
 
@@ -313,9 +367,28 @@ function Backtesting() {
                   {error}
                 </p>
               )}
-              <Button type="submit" className="w-full" isLoading={busy} disabled={!chosen} leftIcon={<Play className="w-3.5 h-3.5" />} data-testid="run-backtest">
-                Run backtest
-              </Button>
+              {pendingJob && (
+                <p className="text-xs text-blue-400" data-testid="async-job-status">
+                  Background job {pendingJob.taskId.slice(0, 8)}… status: <span className="font-mono">{pendingJob.status}</span>
+                </p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Button type="submit" className="w-full" isLoading={busy} disabled={!chosen} leftIcon={<Play className="w-3.5 h-3.5" />} data-testid="run-backtest">
+                  Run backtest
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full"
+                  isLoading={asyncBusy}
+                  disabled={!chosen || busy}
+                  leftIcon={<Clock className="w-3.5 h-3.5" />}
+                  onClick={() => void runAsync()}
+                  data-testid="run-backtest-async"
+                >
+                  Run in background
+                </Button>
+              </div>
             </form>
           )}
         </Card>

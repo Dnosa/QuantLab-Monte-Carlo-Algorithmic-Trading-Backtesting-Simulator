@@ -21,6 +21,7 @@ celery_app.conf.update(
     task_soft_time_limit=3000,  # 50 minutes soft limit
     task_routes={
         "app.tasks.worker.run_backtest": {"queue": "backtests"},
+        "app.tasks.worker.run_backtest_job": {"queue": "backtests"},
         "app.tasks.worker.run_monte_carlo": {"queue": "monte_carlo"},
         "app.tasks.worker.run_optimization": {"queue": "optimization"},
         "app.tasks.worker.generate_report": {"queue": "reports"},

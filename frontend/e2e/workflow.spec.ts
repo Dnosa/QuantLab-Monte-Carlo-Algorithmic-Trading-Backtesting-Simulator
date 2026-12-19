@@ -101,6 +101,12 @@ test.describe("full stack: upload -> backtest -> Monte Carlo -> risk", () => {
     await page.getByTestId("run-prop-sim").click(); // same seed -> same probability
     await expect(page.getByTestId("prop-pass-probability")).toHaveText(probability);
 
+    // 6c. Reports page lists the run with PDF & Excel export buttons.
+    await page.goto("/reports");
+    await expect(page.getByTestId("reports-table").locator("tbody tr")).toHaveCount(1);
+    const pdfBtn = page.getByRole("button", { name: "PDF" }).first();
+    await expect(pdfBtn).toBeVisible();
+
     // 7. Signing out locks the private pages again.
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page.getByTestId("auth-form")).toBeVisible();
