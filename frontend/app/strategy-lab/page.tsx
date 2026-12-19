@@ -1,180 +1,96 @@
 'use client';
 
 import React from "react";
+import Link from "next/link";
 import Card from "@/components/ui/Card";
-import Button from "@/components/ui/Button";
-import EmptyState from "@/components/ui/EmptyState";
-import {
-  FlaskConical,
-  TrendingUp,
-  Activity,
-  Zap,
-  Cpu,
-  Plus,
-  ArrowRight,
-  Code2,
-  Sliders,
-  Sparkles,
-} from "lucide-react";
+import { ArrowRight, FlaskConical, TrendingUp, Zap, Activity } from "lucide-react";
+
+const IMPLEMENTED_STRATEGIES = [
+  {
+    id: "liquidity_sweep",
+    name: "Liquidity Sweep / Turtle Soup",
+    source: "Port of Strategy3_Liquidity_Sweep.mq5",
+    icon: Zap,
+    timeframe: "M15 (uses prior D1 High/Low)",
+    summary:
+      "Fades false breakouts beyond the previous completed UTC day's High/Low with MACD histogram confirmation, wick-buffer Stop-Loss, and Fair Value Gap (FVG) Take-Profit targeting (with R:R fallback).",
+    params: ["risk_per_trade_pct", "pip_size", "min_sweep_pips", "sl_buffer_pips", "macd_fast/slow/signal", "fvg_lookback", "fallback_rr", "session hours"],
+  },
+  {
+    id: "yield_trend",
+    name: "Macro Yield Differential Trend",
+    source: "Port of Strategy4_Yield_Trend.mq5",
+    icon: TrendingUp,
+    timeframe: "H1 (uses completed H4 structure)",
+    summary:
+      "Combines H4 200-EMA and linear-regression slope trend structure with H1 20-EMA pullback touches and Parabolic SAR directional entry, trailing stop ratchet, and SAR reversal exit.",
+    params: ["h4_ema_period", "yield_lookback", "h1_ema_period", "sar_step", "sar_maximum", "risk_per_trade_pct"],
+  },
+  {
+    id: "sma_crossover",
+    name: "SMA Crossover",
+    source: "Built-in baseline strategy",
+    icon: Activity,
+    timeframe: "Any timeframe",
+    summary:
+      "Simple moving-average crossover (fast SMA vs slow SMA) with optional short side and configurable equity fraction sizing.",
+    params: ["fast_period", "slow_period", "allow_short"],
+  },
+];
 
 export default function StrategyLabPage() {
-  const strategyArchetypes = [
-    {
-      title: "Trend Following",
-      icon: TrendingUp,
-      color: "blue",
-      description: "Capture persistent multi-day or multi-week market direction with trailing stops.",
-      examples: ["Moving Average Crossover (SMA/EMA)", "Donchian Channel Breakouts", "Supertrend Trend Filter"],
-      complexity: "Beginner — Intermediate",
-    },
-    {
-      title: "Mean Reversion",
-      icon: Activity,
-      color: "green",
-      description: "Exploit temporary price divergences from statistical equilibrium and moving bands.",
-      examples: ["Bollinger Bands Mean Reversion", "RSI Overbought / Oversold Divergence", "Statistical Arbitrage / Pairs"],
-      complexity: "Intermediate",
-    },
-    {
-      title: "Momentum & Volatility Breakout",
-      icon: Zap,
-      color: "purple",
-      description: "Trigger entries during volatility expansion regimes and abnormal volume surges.",
-      examples: ["MACD Histogram Momentum Surge", "ATR Volatility Channel Expansion", "Volume Weighted Price Action"],
-      complexity: "Intermediate — Advanced",
-    },
-    {
-      title: "Machine Learning & Quantitative Alpha",
-      icon: Cpu,
-      color: "amber",
-      description: "Multi-factor feature engineering and predictive machine learning models.",
-      examples: ["XGBoost Trend Classifier", "Reinforcement Learning Agent (PPO)", "Multi-Factor Scoring Engine"],
-      complexity: "Advanced — Quantitative",
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      {/* Header Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-xl bg-[#1a1d27] border border-[#2a2d3a]">
+      <div className="p-5 rounded-xl bg-[#1a1d27] border border-[#2a2d3a] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-[#e4e4e7] tracking-tight">
-            Strategy Research Lab
-          </h2>
-          <p className="text-xs text-[#9ca3af] mt-1 max-w-xl">
-            Design, parameterize, and script quantitative algorithms using rule-based conditions or programmatic Python models.
+          <h2 className="text-lg font-bold text-[#e4e4e7] tracking-tight">Strategy Research Lab</h2>
+          <p className="text-xs text-[#9ca3af] mt-1 max-w-2xl">
+            Strategies currently available in QuantLab&apos;s Python backtesting engine. Run any strategy on your
+            uploaded OHLCV datasets, then feed its trades into Monte Carlo, Risk Analysis, and the Prop Firm Simulator.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Code2 className="w-3.5 h-3.5 text-purple-400" />}
-          >
-            Python API SDK
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<Plus className="w-3.5 h-3.5" />}
-          >
-            Create Custom Strategy
-          </Button>
-        </div>
+        <Link
+          href="/backtesting"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[#3b82f6] hover:bg-[#2563eb] text-white shrink-0"
+        >
+          <span>Open Backtesting</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
       </div>
 
-      {/* Main Empty State Banner */}
-      <Card>
-        <EmptyState
-          icon={FlaskConical}
-          title="Strategy Lab"
-          description="Build and configure trading strategies. Import market data first to get started."
-          badge="Awaiting Strategy Definition"
-          action={{
-            label: "Create Custom Strategy",
-            icon: <Plus className="w-4 h-4" />,
-            onClick: () => {},
-          }}
-          secondaryAction={{
-            label: "Import Market Data",
-            href: "/market-data",
-          }}
-        />
-      </Card>
-
-      {/* Strategy Archetypes Grid */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-blue-400" />
-            <h3 className="text-sm font-semibold text-[#e4e4e7] tracking-tight">
-              Pre-built Strategy Archetypes
-            </h3>
-          </div>
-          <span className="text-xs text-[#6b7280]">
-            Select a template framework to scaffold your logic
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {strategyArchetypes.map((strat, idx) => {
-            const Icon = strat.icon;
-            return (
-              <Card
-                key={idx}
-                hoverEffect
-                className="cursor-pointer group flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-lg bg-[#222639] border border-[#2a2d3a] flex items-center justify-center text-[#3b82f6] group-hover:scale-105 transition-transform">
-                        <Icon className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h4 className="text-sm font-semibold text-[#e4e4e7] group-hover:text-blue-400 transition-colors">
-                          {strat.title}
-                        </h4>
-                        <span className="text-[11px] text-[#6b7280]">
-                          {strat.complexity}
-                        </span>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-[#6b7280] group-hover:text-blue-400 group-hover:translate-x-1 transition-all" />
-                  </div>
-
-                  <p className="text-xs text-[#9ca3af] mb-4">
-                    {strat.description}
-                  </p>
-
-                  <div className="space-y-1.5 pt-3 border-t border-[#2a2d3a]/60">
-                    <span className="text-[10px] font-semibold tracking-wider text-[#6b7280] uppercase">
-                      Included Models:
-                    </span>
-                    <ul className="text-xs text-[#9ca3af] space-y-1">
-                      {strat.examples.map((ex, eIdx) => (
-                        <li key={eIdx} className="flex items-center gap-2">
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500/60" />
-                          <span>{ex}</span>
-                        </li>
-                      ))}
-                    </ul>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {IMPLEMENTED_STRATEGIES.map((s) => {
+          const Icon = s.icon;
+          return (
+            <Card key={s.id} title={s.name} subtitle={s.source} icon={<Icon className="w-4 h-4" />}>
+              <div className="space-y-3 text-xs">
+                <div className="inline-block px-2 py-0.5 rounded bg-[#0f1117] border border-[#2a2d3a] text-[#9ca3af] font-mono">
+                  {s.timeframe}
+                </div>
+                <p className="text-[#9ca3af] leading-relaxed">{s.summary}</p>
+                <div className="pt-2 border-t border-[#2a2d3a]/60">
+                  <div className="text-[11px] font-semibold text-[#e4e4e7] mb-1">Configurable parameters</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {s.params.map((p) => (
+                      <span key={p} className="px-2 py-0.5 rounded bg-[#0f1117] border border-[#2a2d3a] font-mono text-[11px] text-[#9ca3af]">
+                        {p}
+                      </span>
+                    ))}
                   </div>
                 </div>
-
-                <div className="mt-4 pt-3 border-t border-[#2a2d3a]/60 flex items-center justify-between text-xs text-[#6b7280]">
-                  <span className="flex items-center gap-1.5">
-                    <Sliders className="w-3.5 h-3.5 text-blue-400" />
-                    Customizable parameters
-                  </span>
-                  <span className="text-blue-400 font-medium group-hover:underline">
-                    Use Template →
-                  </span>
+                <div className="pt-2">
+                  <Link
+                    href="/backtesting"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#3b82f6] hover:underline"
+                  >
+                    <FlaskConical className="w-3.5 h-3.5" />
+                    <span>Configure &amp; backtest</span>
+                  </Link>
                 </div>
-              </Card>
-            );
-          })}
-        </div>
+              </div>
+            </Card>
+          );
+        })}
       </div>
     </div>
   );

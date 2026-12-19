@@ -13,6 +13,7 @@ import redis
 
 from app.config import settings
 from app.engine.backtest import run_backtest as _engine_backtest
+from app.engine.ea_strategies import EA_STRATEGY_REGISTRY
 from app.engine.metrics import compute_metrics, periods_per_year
 from app.engine.monte_carlo import run_monte_carlo as _engine_monte_carlo
 from app.engine.strategies import generate_signals
@@ -78,11 +79,20 @@ def run_backtest(
 
     def work() -> Dict[str, Any]:
         df = pd.read_parquet(dataset_path)
-        signals = generate_signals(strategy_type, df, parameters)
-        res = _engine_backtest(
-            df, signals, initial_capital=initial_capital, commission_rate=commission_rate,
-            slippage_rate=slippage_rate, position_fraction=position_fraction,
-        )
+        if strategy_type in EA_STRATEGY_REGISTRY:
+            res = EA_STRATEGY_REGISTRY[strategy_type](
+                df,
+                parameters,
+                initial_capital=initial_capital,
+                commission_rate=commission_rate,
+                slippage_rate=slippage_rate,
+            )
+        else:
+            signals = generate_signals(strategy_type, df, parameters)
+            res = _engine_backtest(
+                df, signals, initial_capital=initial_capital, commission_rate=commission_rate,
+                slippage_rate=slippage_rate, position_fraction=position_fraction,
+            )
         metrics = compute_metrics(
             res.equity, res.trades, initial_capital=initial_capital,
             periods_per_year_=periods_per_year(timeframe, trading_days_per_year),

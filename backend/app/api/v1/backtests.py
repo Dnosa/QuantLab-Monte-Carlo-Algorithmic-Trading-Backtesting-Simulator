@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
 from app.engine.backtest import BacktestInputError, run_backtest
+from app.engine.ea_strategies import EA_ASSUMPTIONS, EA_STRATEGY_REGISTRY
 from app.engine.metrics import compute_metrics, periods_per_year
 from app.engine.strategies import StrategyConfigError, generate_signals
 from app.models.backtest import BacktestConfig, BacktestRun, BacktestStatus
@@ -124,14 +125,25 @@ async def run_backtest_endpoint(
     started = datetime.now(timezone.utc)
     try:
         ppy = periods_per_year(ds.timeframe, body.trading_days_per_year)
-        signals = generate_signals(body.strategy_type, df, body.parameters)
-        result = run_backtest(
-            df, signals,
-            initial_capital=body.initial_capital,
-            commission_rate=body.commission_rate,
-            slippage_rate=body.slippage_rate,
-            position_fraction=body.position_fraction,
-        )
+        if body.strategy_type in EA_STRATEGY_REGISTRY:
+            result = EA_STRATEGY_REGISTRY[body.strategy_type](
+                df,
+                body.parameters,
+                initial_capital=body.initial_capital,
+                commission_rate=body.commission_rate,
+                slippage_rate=body.slippage_rate,
+            )
+            run_assumptions = EA_ASSUMPTIONS[body.strategy_type]
+        else:
+            signals = generate_signals(body.strategy_type, df, body.parameters)
+            result = run_backtest(
+                df, signals,
+                initial_capital=body.initial_capital,
+                commission_rate=body.commission_rate,
+                slippage_rate=body.slippage_rate,
+                position_fraction=body.position_fraction,
+            )
+            run_assumptions = ASSUMPTIONS
     except (StrategyConfigError, BacktestInputError, ValueError) as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
 
@@ -187,7 +199,7 @@ async def run_backtest_endpoint(
             },
             "trade_returns": [t.return_pct for t in result.trades],
             "warnings": warnings,
-            "assumptions": ASSUMPTIONS,
+            "assumptions": run_assumptions,
         },
     )
     db.add(run)
