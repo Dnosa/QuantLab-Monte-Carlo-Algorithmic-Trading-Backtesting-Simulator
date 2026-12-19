@@ -1,11 +1,3 @@
-# ---- Dependencies Stage ----
-FROM node:20-alpine AS deps
-
-WORKDIR /app
-
-COPY package.json package-lock.json* ./
-RUN npm ci --only=production
-
 # ---- Build Stage ----
 FROM node:20-alpine AS builder
 
@@ -16,6 +8,10 @@ RUN npm ci
 
 COPY . .
 
+# NEXT_PUBLIC_* values are inlined into the browser bundle at build time, so they must be
+# provided here (docker compose passes it as a build arg), not as a runtime variable.
+ARG NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

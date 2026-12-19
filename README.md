@@ -163,6 +163,18 @@ quantlab/
 | `GET` | `/api/v1/market-data/datasets` | List user's datasets |
 | `GET` | `/api/v1/market-data/datasets/{id}` | Get dataset details |
 | `DELETE` | `/api/v1/market-data/datasets/{id}` | Delete a dataset |
+| `POST` | `/api/v1/backtests/run` | Run a backtest on a validated dataset (SMA crossover) |
+| `GET` | `/api/v1/backtests` | List your backtest runs |
+| `GET` | `/api/v1/backtests/{id}` | Run details: metrics, equity curve, assumptions |
+| `GET` | `/api/v1/backtests/{id}/trades` | Trades of a run |
+| `POST` | `/api/v1/monte-carlo/run` | Monte Carlo (bootstrap/shuffle) over a run's trades |
+| `GET` | `/api/v1/monte-carlo/{id}` | Get a Monte Carlo run |
+| `POST` | `/api/v1/prop-firm/profiles` | Create a challenge profile with your own rules |
+| `GET` | `/api/v1/prop-firm/profiles` | List your challenge profiles |
+| `DELETE` | `/api/v1/prop-firm/profiles/{id}` | Delete a profile |
+| `POST` | `/api/v1/prop-firm/simulate` | Replay a backtest's trades against a profile + Monte Carlo pass probability |
+| `GET` | `/api/v1/prop-firm/simulations` | List challenge simulations |
+| `GET` | `/api/v1/prop-firm/simulations/{id}` | Get a challenge simulation |
 | `GET` | `/api/v1/tasks/{task_id}` | Get background task status |
 
 ---
@@ -170,14 +182,47 @@ quantlab/
 ## Testing
 
 ```bash
-# Backend tests
+# Backend unit + API tests (SQLite in-memory; no services needed)
 cd backend
 pytest -v
 
-# With coverage
-pytest --cov=app --cov-report=html
+# Frontend: type-check, lint, and Playwright (starts its own FastAPI on SQLite + a production build)
+cd frontend
+npx tsc --noEmit
+npm run lint
+npx playwright install chromium   # first time only
+npm run test:e2e
+
+# Live check of the real stack (PostgreSQL + Redis + containers)
+docker compose up -d --build
+python backend/scripts/smoke_postgres.py http://localhost:8000
 ```
 
+### Database migrations
+
+```bash
+cd backend
+# DATABASE_URL must point at PostgreSQL (docker compose up -d postgres redis)
+alembic upgrade head
+alembic check        # fails if the models and migrations have drifted apart
+```
+
+### Background tasks
+
+The Celery worker must consume every queue named in `backend/app/tasks/celery_app.py`
+(`backtests`, `monte_carlo`, `optimization`, `reports`); `docker-compose.yml` already does.
+`run_optimization` and `generate_report` are not implemented yet and fail explicitly.
+
+### Prop-firm simulator assumptions
+
+Challenge rules are user-defined (QuantLab does not ship any firm's rulebook). Trades are applied when they close using their backtest return on equity; only realised P&L is checked (no floating drawdown, so results are optimistic). Days are UTC calendar days from the first trade. Paths that run out of trades before passing or breaching are reported as `incomplete`, never as passes.
+
+### Modelling assumptions
+
+Signals use the bar close and fill at the next bar's open; slippage is a proportional adverse
+move per fill; commission is a rate on notional; no leverage, margin, financing or spread.
+Sharpe/Sortino are annualised with `trading_days_per_year` (default 252; use 365 for crypto).
+Every backtest response lists its assumptions and warnings (e.g. too few trades).
 ---
 
 ## Contributing

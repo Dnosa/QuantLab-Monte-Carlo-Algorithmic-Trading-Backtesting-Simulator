@@ -1,4 +1,4 @@
-﻿"""Tests for background task status polling and worker tasks."""
+"""Tests for background task status polling and worker tasks."""
 
 import numpy as np
 import pandas as pd

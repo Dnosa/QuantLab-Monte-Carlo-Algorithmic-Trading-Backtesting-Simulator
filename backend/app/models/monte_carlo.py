@@ -62,7 +62,7 @@ class MonteCarloRun(BaseModel):
         nullable=False,
     )
     status: Mapped[MonteCarloStatus] = mapped_column(
-        SQLEnum(MonteCarloStatus, name="monte_carlo_status_enum", native_enum=False),
+        SQLEnum(MonteCarloStatus, name="monte_carlo_status_enum", native_enum=False, values_callable=lambda e: [m.value for m in e]),
         default=MonteCarloStatus.PENDING,
         nullable=False,
         index=True,
@@ -98,3 +98,4 @@ class MonteCarloRun(BaseModel):
 
     def __repr__(self) -> str:
         return f"<MonteCarloRun {self.id} simulations={self.num_simulations} status={self.status.value}>"
+

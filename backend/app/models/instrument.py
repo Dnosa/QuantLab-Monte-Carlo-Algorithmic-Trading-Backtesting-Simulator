@@ -43,7 +43,7 @@ class Instrument(BaseModel):
         nullable=False,
     )
     asset_class: Mapped[AssetClass] = mapped_column(
-        SQLEnum(AssetClass, name="asset_class_enum", native_enum=False),
+        SQLEnum(AssetClass, name="asset_class_enum", native_enum=False, values_callable=lambda e: [m.value for m in e]),
         nullable=False,
     )
     exchange: Mapped[Optional[str]] = mapped_column(
@@ -73,3 +73,4 @@ class Instrument(BaseModel):
 
     def __repr__(self) -> str:
         return f"<Instrument {self.symbol} ({self.asset_class.value})>"
+

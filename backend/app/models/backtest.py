@@ -131,7 +131,7 @@ class BacktestRun(BaseModel):
         nullable=False,
     )
     status: Mapped[BacktestStatus] = mapped_column(
-        SQLEnum(BacktestStatus, name="backtest_status_enum", native_enum=False),
+        SQLEnum(BacktestStatus, name="backtest_status_enum", native_enum=False, values_callable=lambda e: [m.value for m in e]),
         default=BacktestStatus.PENDING,
         nullable=False,
         index=True,
@@ -176,3 +176,4 @@ class BacktestRun(BaseModel):
 
     def __repr__(self) -> str:
         return f"<BacktestRun {self.id} status={self.status.value}>"
+

@@ -1,6 +1,4 @@
-version: "3.9"
-
-services:
+﻿services:
   # ---- PostgreSQL ----
   postgres:
     image: postgres:16-alpine
@@ -83,17 +81,18 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+    # Must listen on every queue named in app/tasks/celery_app.py task_routes (plus the default).
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2 -Q backtests,monte_carlo,optimization,reports,celery
 
   # ---- Frontend (Next.js) ----
   frontend:
     build:
       context: ./frontend
       dockerfile: ../docker/frontend.Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
     container_name: quantlab-frontend
     restart: unless-stopped
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:${BACKEND_PORT:-8000}/api/v1
     ports:
       - "3000:3000"
     depends_on:
@@ -104,3 +103,4 @@ volumes:
   redis_data:
   upload_data:
   parquet_data:
+

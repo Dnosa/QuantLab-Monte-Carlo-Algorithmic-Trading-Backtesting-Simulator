@@ -136,3 +136,52 @@ export interface MonteCarloRun {
   status: string;
   results: MonteCarloResults;
 }
+
+export interface PropProfile {
+  id: string;
+  name: string;
+  account_size: number;
+  profit_target_pct: number;
+  max_daily_drawdown_pct: number;
+  max_total_drawdown_pct: number;
+  time_limit_days: number | null;
+  min_trading_days: number;
+  rules: { trailing_drawdown?: boolean };
+}
+
+export interface ChallengeReplay {
+  status: string;
+  end_day: number | null;
+  final_balance: number;
+  profit_pct: number;
+  worst_daily_loss: number;
+  worst_total_loss: number;
+  trades: number;
+  calendar_days_spanned: number;
+}
+
+export interface ChallengeMonteCarlo {
+  method: string;
+  num_simulations: number;
+  num_trades: number;
+  seed: number | null;
+  pass_probability: number;
+  outcome_breakdown: Record<string, number>;
+  median_days_to_pass: number | null;
+  final_balance_percentiles: Record<string, number>;
+  worst_daily_loss_p95: number;
+  worst_total_loss_p95: number;
+}
+
+export interface PropSimulation {
+  id: string;
+  prop_firm_profile_id: string | null;
+  created_at: string;
+  data: {
+    profile: { name: string; account_size: number; trailing_drawdown: boolean };
+    historical_replay: ChallengeReplay;
+    monte_carlo: ChallengeMonteCarlo;
+    warnings: string[];
+    assumptions: string[];
+  };
+}

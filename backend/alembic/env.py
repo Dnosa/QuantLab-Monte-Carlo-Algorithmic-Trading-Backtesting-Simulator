@@ -27,6 +27,16 @@ config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
 target_metadata = Base.metadata
 
 
+def compare_type_ignoring_enums(context, inspected_column, metadata_column, inspected_type, metadata_type):
+    """Non-native Enums are plain VARCHAR in the database; do not report them as type changes."""
+    import sqlalchemy as sa
+
+    if isinstance(metadata_type, sa.Enum) and not metadata_type.native_enum:
+        return False
+    return None  # fall back to Alembic's default comparison
+
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -55,7 +65,7 @@ def do_run_migrations(connection: Connection) -> None:
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
-        compare_type=True,
+        compare_type=compare_type_ignoring_enums,
     )
 
     with context.begin_transaction():
@@ -85,3 +95,4 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     run_migrations_online()
+

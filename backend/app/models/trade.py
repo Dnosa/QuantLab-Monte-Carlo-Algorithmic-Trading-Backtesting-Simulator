@@ -48,7 +48,7 @@ class Trade(BaseModel):
         index=True,
     )
     direction: Mapped[TradeDirection] = mapped_column(
-        SQLEnum(TradeDirection, name="trade_direction_enum", native_enum=False),
+        SQLEnum(TradeDirection, name="trade_direction_enum", native_enum=False, values_callable=lambda e: [m.value for m in e]),
         nullable=False,
     )
     entry_price: Mapped[float] = mapped_column(
@@ -91,3 +91,4 @@ class Trade(BaseModel):
 
     def __repr__(self) -> str:
         return f"<Trade {self.id} {self.direction.value} pnl={self.pnl:.2f}>"
+

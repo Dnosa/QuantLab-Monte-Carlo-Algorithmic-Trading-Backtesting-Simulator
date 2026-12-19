@@ -1,4 +1,4 @@
-﻿"""Background task status querying endpoints."""
+"""Background task status querying endpoints."""
 
 import json
 from typing import Any, Dict
