@@ -11,8 +11,25 @@ import MetricsGrid from "@/components/results/MetricsGrid";
 import api from "@/lib/api";
 import { useBacktestRuns, useDatasets } from "@/lib/hooks";
 import { dateTime, money, num, pct, signClass } from "@/lib/format";
-import type { BacktestRun, Trade } from "@/lib/types";
-import { BarChart3, History, Play, Sliders } from "lucide-react";
+import type { AsyncBacktestResponse, BacktestRun, Trade } from "@/lib/types";
+import { BarChart3, Clock, History, Play, Sliders } from "lucide-react";
+
+type StrategyType = "sma_crossover" | "liquidity_sweep" | "yield_trend";
+
+const STRATEGY_META: Record<StrategyType, { label: string; subtitle: string }> = {
+  sma_crossover: {
+    label: "SMA Crossover",
+    subtitle: "Moving-average crossover on bar close",
+  },
+  liquidity_sweep: {
+    label: "Liquidity Sweep (MT5 Strategy 3)",
+    subtitle: "Previous-day sweep + MACD histogram + FVG take-profit",
+  },
+  yield_trend: {
+    label: "Yield Trend (MT5 Strategy 4)",
+    subtitle: "H4 EMA/LinReg structure + H1 EMA pullback + Parabolic SAR trail",
+  },
+};
 
 function Backtesting() {
   const datasets = useDatasets();
@@ -20,9 +37,36 @@ function Backtesting() {
   const usable = datasets.items.filter((d) => d.validation_status !== "invalid");
 
   const [datasetId, setDatasetId] = useState("");
+  const [strategyType, setStrategyType] = useState<StrategyType>("sma_crossover");
+
+  // SMA Crossover params
   const [fast, setFast] = useState("10");
   const [slow, setSlow] = useState("30");
   const [allowShort, setAllowShort] = useState(false);
+
+  // Liquidity Sweep (Strategy 3) params
+  const [lsRisk, setLsRisk] = useState("1.0");
+  const [lsPipSize, setLsPipSize] = useState("0.0001");
+  const [lsMinSweep, setLsMinSweep] = useState("3.0");
+  const [lsSlBuffer, setLsSlBuffer] = useState("2.5");
+  const [lsMacdFast, setLsMacdFast] = useState("12");
+  const [lsMacdSlow, setLsMacdSlow] = useState("26");
+  const [lsMacdSignal, setLsMacdSignal] = useState("9");
+  const [lsFvgLookback, setLsFvgLookback] = useState("50");
+  const [lsFallbackRr, setLsFallbackRr] = useState("3.0");
+  const [lsSessionFilter, setLsSessionFilter] = useState(true);
+  const [lsStartHour, setLsStartHour] = useState("7");
+  const [lsEndHour, setLsEndHour] = useState("20");
+
+  // Yield Trend (Strategy 4) params
+  const [ytH4Ema, setYtH4Ema] = useState("200");
+  const [ytLookback, setYtLookback] = useState("50");
+  const [ytH1Ema, setYtH1Ema] = useState("20");
+  const [ytSarStep, setYtSarStep] = useState("0.02");
+  const [ytSarMax, setYtSarMax] = useState("0.2");
+  const [ytRisk, setYtRisk] = useState("1.0");
+
+  // Shared execution params
   const [capital, setCapital] = useState("10000");
   const [commission, setCommission] = useState("0");
   const [slippage, setSlippage] = useState("0");
@@ -30,11 +74,42 @@ function Backtesting() {
   const [days, setDays] = useState("252");
 
   const [busy, setBusy] = useState(false);
+  const [asyncBusy, setAsyncBusy] = useState(false);
+  const [pendingJob, setPendingJob] = useState<{ runId: string; taskId: string; status: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<BacktestRun | null>(null);
   const [trades, setTrades] = useState<Trade[]>([]);
 
   const chosen = datasetId || usable[0]?.id || "";
+
+  // Poll a queued background Celery backtest until it completes or fails
+  useEffect(() => {
+    if (!pendingJob) return;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      try {
+        const { data } = await api.get<BacktestRun>(`/backtests/${pendingJob.runId}`);
+        if (cancelled) return;
+        if (data.status === "completed") {
+          setPendingJob(null);
+          setSelected(data);
+          await runs.reload();
+        } else if (data.status === "failed") {
+          setPendingJob(null);
+          setError(data.error_message || "Background backtest failed");
+          await runs.reload();
+        } else {
+          setPendingJob((prev) => (prev ? { ...prev, status: data.status } : null));
+        }
+      } catch {
+        // transient poll error; retry next tick
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [pendingJob, runs]);
 
   useEffect(() => {
     if (!selected) return;
@@ -48,6 +123,36 @@ function Backtesting() {
     };
   }, [selected]);
 
+  function buildParameters(): Record<string, unknown> {
+    if (strategyType === "liquidity_sweep") {
+      return {
+        risk_per_trade_pct: Number(lsRisk),
+        pip_size: Number(lsPipSize),
+        min_sweep_pips: Number(lsMinSweep),
+        sl_buffer_pips: Number(lsSlBuffer),
+        macd_fast: Number(lsMacdFast),
+        macd_slow: Number(lsMacdSlow),
+        macd_signal: Number(lsMacdSignal),
+        fvg_lookback: Number(lsFvgLookback),
+        fallback_rr: Number(lsFallbackRr),
+        use_session_filter: lsSessionFilter,
+        session_start_hour: Number(lsStartHour),
+        session_end_hour: Number(lsEndHour),
+      };
+    }
+    if (strategyType === "yield_trend") {
+      return {
+        h4_ema_period: Number(ytH4Ema),
+        yield_lookback: Number(ytLookback),
+        h1_ema_period: Number(ytH1Ema),
+        sar_step: Number(ytSarStep),
+        sar_maximum: Number(ytSarMax),
+        risk_per_trade_pct: Number(ytRisk),
+      };
+    }
+    return { fast_period: Number(fast), slow_period: Number(slow), allow_short: allowShort };
+  }
+
   async function run(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -55,8 +160,8 @@ function Backtesting() {
     try {
       const { data } = await api.post<BacktestRun>("/backtests/run", {
         dataset_id: chosen,
-        strategy_type: "sma_crossover",
-        parameters: { fast_period: Number(fast), slow_period: Number(slow), allow_short: allowShort },
+        strategy_type: strategyType,
+        parameters: buildParameters(),
         initial_capital: Number(capital),
         commission_rate: Number(commission) / 100,
         slippage_rate: Number(slippage) / 100,
@@ -72,6 +177,29 @@ function Backtesting() {
     }
   }
 
+  async function runAsync() {
+    setAsyncBusy(true);
+    setError(null);
+    try {
+      const { data } = await api.post<AsyncBacktestResponse>("/backtests/run-async", {
+        dataset_id: chosen,
+        strategy_type: strategyType,
+        parameters: buildParameters(),
+        initial_capital: Number(capital),
+        commission_rate: Number(commission) / 100,
+        slippage_rate: Number(slippage) / 100,
+        position_fraction: Number(fraction) / 100,
+        trading_days_per_year: Number(days),
+      });
+      setPendingJob({ runId: data.run.id, taskId: data.task_id, status: data.run.status });
+      await runs.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not queue background backtest");
+    } finally {
+      setAsyncBusy(false);
+    }
+  }
+
   const r = selected?.results;
 
   return (
@@ -84,7 +212,7 @@ function Backtesting() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card title="Run a backtest" subtitle="SMA crossover strategy" icon={<Sliders className="w-4 h-4" />}>
+        <Card title="Run a backtest" subtitle={STRATEGY_META[strategyType].subtitle} icon={<Sliders className="w-4 h-4" />}>
           {usable.length === 0 && !datasets.loading ? (
             <EmptyState
               icon={BarChart3}
@@ -103,30 +231,127 @@ function Backtesting() {
                 >
                   {usable.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.timeframe} Â· {d.row_count.toLocaleString()} rows Â· {dateTime(d.start_date).slice(0, 10)}
+                      {d.timeframe} · {d.row_count.toLocaleString()} rows · {dateTime(d.start_date).slice(0, 10)}
                     </option>
                   ))}
                 </select>
               </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Fast SMA">
-                  <input className={inputClass} type="number" min={1} step={1} value={fast} onChange={(e) => setFast(e.target.value)} aria-label="Fast SMA" />
-                </Field>
-                <Field label="Slow SMA">
-                  <input className={inputClass} type="number" min={2} step={1} value={slow} onChange={(e) => setSlow(e.target.value)} aria-label="Slow SMA" />
-                </Field>
-              </div>
-              <label className="flex items-center gap-2 text-xs text-[#9ca3af]">
-                <input type="checkbox" checked={allowShort} onChange={(e) => setAllowShort(e.target.checked)} />
-                Allow short positions
-              </label>
+
+              <Field label="Strategy">
+                <select
+                  className={inputClass}
+                  value={strategyType}
+                  onChange={(e) => setStrategyType(e.target.value as StrategyType)}
+                  data-testid="strategy-select"
+                  aria-label="Strategy"
+                >
+                  {(Object.keys(STRATEGY_META) as StrategyType[]).map((key) => (
+                    <option key={key} value={key}>
+                      {STRATEGY_META[key].label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              {strategyType === "sma_crossover" && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Fast SMA">
+                      <input className={inputClass} type="number" min={1} step={1} value={fast} onChange={(e) => setFast(e.target.value)} aria-label="Fast SMA" />
+                    </Field>
+                    <Field label="Slow SMA">
+                      <input className={inputClass} type="number" min={2} step={1} value={slow} onChange={(e) => setSlow(e.target.value)} aria-label="Slow SMA" />
+                    </Field>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-[#9ca3af]">
+                    <input type="checkbox" checked={allowShort} onChange={(e) => setAllowShort(e.target.checked)} />
+                    Allow short positions
+                  </label>
+                </>
+              )}
+
+              {strategyType === "liquidity_sweep" && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Risk / trade (%)">
+                      <input className={inputClass} type="number" min={0.1} max={100} step="any" value={lsRisk} onChange={(e) => setLsRisk(e.target.value)} aria-label="Risk per trade" />
+                    </Field>
+                    <Field label="Pip size" hint="0.0001 FX, 0.01 JPY">
+                      <input className={inputClass} type="number" min={0.00001} step="any" value={lsPipSize} onChange={(e) => setLsPipSize(e.target.value)} aria-label="Pip size" />
+                    </Field>
+                    <Field label="Min sweep (pips)">
+                      <input className={inputClass} type="number" min={0} step="any" value={lsMinSweep} onChange={(e) => setLsMinSweep(e.target.value)} aria-label="Min sweep pips" />
+                    </Field>
+                    <Field label="SL buffer (pips)">
+                      <input className={inputClass} type="number" min={0} step="any" value={lsSlBuffer} onChange={(e) => setLsSlBuffer(e.target.value)} aria-label="SL buffer pips" />
+                    </Field>
+                    <Field label="FVG lookback">
+                      <input className={inputClass} type="number" min={1} step={1} value={lsFvgLookback} onChange={(e) => setLsFvgLookback(e.target.value)} aria-label="FVG lookback" />
+                    </Field>
+                    <Field label="Fallback R:R">
+                      <input className={inputClass} type="number" min={0.1} step="any" value={lsFallbackRr} onChange={(e) => setLsFallbackRr(e.target.value)} aria-label="Fallback RR" />
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Field label="MACD Fast">
+                      <input className={inputClass} type="number" min={1} value={lsMacdFast} onChange={(e) => setLsMacdFast(e.target.value)} aria-label="MACD Fast" />
+                    </Field>
+                    <Field label="MACD Slow">
+                      <input className={inputClass} type="number" min={2} value={lsMacdSlow} onChange={(e) => setLsMacdSlow(e.target.value)} aria-label="MACD Slow" />
+                    </Field>
+                    <Field label="MACD Sig">
+                      <input className={inputClass} type="number" min={1} value={lsMacdSignal} onChange={(e) => setLsMacdSignal(e.target.value)} aria-label="MACD Signal" />
+                    </Field>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-[#9ca3af]">
+                    <input type="checkbox" checked={lsSessionFilter} onChange={(e) => setLsSessionFilter(e.target.checked)} />
+                    Session filter (UTC hours)
+                  </label>
+                  {lsSessionFilter && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Start hour (UTC)">
+                        <input className={inputClass} type="number" min={0} max={23} value={lsStartHour} onChange={(e) => setLsStartHour(e.target.value)} aria-label="Session start hour" />
+                      </Field>
+                      <Field label="End hour (UTC)">
+                        <input className={inputClass} type="number" min={1} max={24} value={lsEndHour} onChange={(e) => setLsEndHour(e.target.value)} aria-label="Session end hour" />
+                      </Field>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {strategyType === "yield_trend" && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="H4 EMA period">
+                    <input className={inputClass} type="number" min={1} value={ytH4Ema} onChange={(e) => setYtH4Ema(e.target.value)} aria-label="H4 EMA period" />
+                  </Field>
+                  <Field label="Yield lookback (H4)">
+                    <input className={inputClass} type="number" min={2} value={ytLookback} onChange={(e) => setYtLookback(e.target.value)} aria-label="Yield lookback" />
+                  </Field>
+                  <Field label="H1 EMA period">
+                    <input className={inputClass} type="number" min={1} value={ytH1Ema} onChange={(e) => setYtH1Ema(e.target.value)} aria-label="H1 EMA period" />
+                  </Field>
+                  <Field label="Risk / trade (%)">
+                    <input className={inputClass} type="number" min={0.1} max={100} step="any" value={ytRisk} onChange={(e) => setYtRisk(e.target.value)} aria-label="Risk per trade" />
+                  </Field>
+                  <Field label="SAR step">
+                    <input className={inputClass} type="number" min={0.001} step="any" value={ytSarStep} onChange={(e) => setYtSarStep(e.target.value)} aria-label="SAR step" />
+                  </Field>
+                  <Field label="SAR max">
+                    <input className={inputClass} type="number" min={0.01} step="any" value={ytSarMax} onChange={(e) => setYtSarMax(e.target.value)} aria-label="SAR max" />
+                  </Field>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Initial capital">
                   <input className={inputClass} type="number" min={1} value={capital} onChange={(e) => setCapital(e.target.value)} aria-label="Initial capital" />
                 </Field>
-                <Field label="Position size (% equity)">
-                  <input className={inputClass} type="number" min={1} max={100} value={fraction} onChange={(e) => setFraction(e.target.value)} aria-label="Position size" />
-                </Field>
+                {strategyType === "sma_crossover" && (
+                  <Field label="Position size (% equity)">
+                    <input className={inputClass} type="number" min={1} max={100} value={fraction} onChange={(e) => setFraction(e.target.value)} aria-label="Position size" />
+                  </Field>
+                )}
                 <Field label="Commission (% of notional)">
                   <input className={inputClass} type="number" min={0} step="any" value={commission} onChange={(e) => setCommission(e.target.value)} aria-label="Commission" />
                 </Field>
@@ -142,9 +367,28 @@ function Backtesting() {
                   {error}
                 </p>
               )}
-              <Button type="submit" className="w-full" isLoading={busy} disabled={!chosen} leftIcon={<Play className="w-3.5 h-3.5" />} data-testid="run-backtest">
-                Run backtest
-              </Button>
+              {pendingJob && (
+                <p className="text-xs text-blue-400" data-testid="async-job-status">
+                  Background job {pendingJob.taskId.slice(0, 8)}… status: <span className="font-mono">{pendingJob.status}</span>
+                </p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Button type="submit" className="w-full" isLoading={busy} disabled={!chosen} leftIcon={<Play className="w-3.5 h-3.5" />} data-testid="run-backtest">
+                  Run backtest
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full"
+                  isLoading={asyncBusy}
+                  disabled={!chosen || busy}
+                  leftIcon={<Clock className="w-3.5 h-3.5" />}
+                  onClick={() => void runAsync()}
+                  data-testid="run-backtest-async"
+                >
+                  Run in background
+                </Button>
+              </div>
             </form>
           )}
         </Card>
@@ -196,12 +440,12 @@ function Backtesting() {
           {r.warnings.length > 0 && (
             <div className="p-4 rounded-xl bg-amber-500/5 border border-amber-500/20 text-xs text-[#f59e0b] space-y-1">
               {r.warnings.map((w, i) => (
-                <p key={i}>âš  {w}</p>
+                <p key={i}>⚠ {w}</p>
               ))}
             </div>
           )}
           <MetricsGrid m={r.metrics} />
-          <Card title="Equity curve" subtitle={`${r.timeframe} bars Â· marked to market at each close`}>
+          <Card title="Equity curve" subtitle={`${r.timeframe} bars · marked to market at each close`}>
             <PlotlyChart
               testId="equity-chart"
               data={[
@@ -269,4 +513,3 @@ export default function BacktestingPage() {
     </AuthGate>
   );
 }
-

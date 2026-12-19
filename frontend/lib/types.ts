@@ -185,3 +185,28 @@ export interface PropSimulation {
     assumptions: string[];
   };
 }
+
+export interface AsyncBacktestResponse {
+  run: BacktestRun;
+  task_id: string;
+}
+
+export interface ComparedRun {
+  id: string;
+  label: string;
+  strategy_type: string;
+  parameters: Record<string, unknown>;
+  timeframe: string;
+  completed_at: string | null;
+  metrics: Metrics;
+}
+
+export interface CompareResponse {
+  runs: ComparedRun[];
+  normalized_equity: Array<{ id: string; label: string; timestamps: string[]; values: number[] }>;
+  correlation_matrix: {
+    labels: string[];
+    ids: string[];
+    values: Array<Array<number | null>>;
+  };
+}
