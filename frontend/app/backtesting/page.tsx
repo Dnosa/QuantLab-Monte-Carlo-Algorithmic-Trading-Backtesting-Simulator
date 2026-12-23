@@ -10,7 +10,7 @@ import PlotlyChart from "@/components/charts/PlotlyChart";
 import MetricsGrid from "@/components/results/MetricsGrid";
 import api from "@/lib/api";
 import { useBacktestRuns, useDatasets } from "@/lib/hooks";
-import { dateTime, money, num, pct, signClass } from "@/lib/format";
+import { datasetLabel, dateTime, money, num, pct, signClass } from "@/lib/format";
 import type { AsyncBacktestResponse, BacktestRun, Trade } from "@/lib/types";
 import { BarChart3, Clock, History, Play, Sliders } from "lucide-react";
 
@@ -231,7 +231,7 @@ function Backtesting() {
                 >
                   {usable.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.timeframe} · {d.row_count.toLocaleString()} rows · {dateTime(d.start_date).slice(0, 10)}
+                      {datasetLabel(d.original_file_path, d.id)} · {d.timeframe} · {d.row_count.toLocaleString()} rows
                     </option>
                   ))}
                 </select>
@@ -276,7 +276,7 @@ function Backtesting() {
                     <Field label="Risk / trade (%)">
                       <input className={inputClass} type="number" min={0.1} max={100} step="any" value={lsRisk} onChange={(e) => setLsRisk(e.target.value)} aria-label="Risk per trade" />
                     </Field>
-                    <Field label="Pip size" hint="0.0001 FX, 0.01 JPY">
+                    <Field label="Pip size" hint="0.0001 FX, 0.01 JPY, 0.1 Gold">
                       <input className={inputClass} type="number" min={0.00001} step="any" value={lsPipSize} onChange={(e) => setLsPipSize(e.target.value)} aria-label="Pip size" />
                     </Field>
                     <Field label="Min sweep (pips)">
