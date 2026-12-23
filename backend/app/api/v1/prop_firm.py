@@ -158,7 +158,7 @@ async def simulate(body: SimulateIn, current_user: User = Depends(get_current_us
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Profile not found")
 
     trades = (await db.execute(
-        select(Trade).where(Trade.backtest_run_id == run.id).order_by(Trade.entry_time, Trade.exit_time)
+        select(Trade).where(Trade.backtest_run_id == run.id).order_by(Trade.exit_time, Trade.entry_time)
     )).scalars().all()
     returns = run.results.get("trade_returns", [])
     if len(trades) != len(returns):
