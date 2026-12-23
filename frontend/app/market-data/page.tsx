@@ -7,7 +7,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import AuthGate from "@/components/auth/AuthGate";
 import api from "@/lib/api";
 import { useDatasets } from "@/lib/hooks";
-import { dateTime } from "@/lib/format";
+import { datasetLabel, dateTime } from "@/lib/format";
 import type { UploadResponse } from "@/lib/types";
 import { Upload, Database, FileSpreadsheet, HardDrive, Info, Trash2 } from "lucide-react";
 
@@ -26,17 +26,22 @@ function MarketData() {
   const [last, setLast] = useState<UploadResponse | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  async function upload(file: File) {
+  async function uploadFiles(files: FileList | File[]) {
+    const list = Array.from(files);
+    if (list.length === 0) return;
     setBusy(true);
     setUploadError(null);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const { data } = await api.upload<UploadResponse>("/market-data/upload", form);
-      setLast(data);
+      for (const file of list) {
+        const form = new FormData();
+        form.append("file", file);
+        const { data } = await api.upload<UploadResponse>("/market-data/upload", form);
+        setLast(data);
+      }
       await reload();
     } catch (e) {
       setUploadError(e instanceof Error ? e.message : "Upload failed");
+      await reload();
     } finally {
       setBusy(false);
     }
@@ -73,8 +78,7 @@ function MarketData() {
         onDrop={(e) => {
           e.preventDefault();
           setIsDragging(false);
-          const f = e.dataTransfer.files?.[0];
-          if (f) void upload(f);
+          if (e.dataTransfer.files?.length) void uploadFiles(e.dataTransfer.files);
         }}
       >
         <div className="flex flex-col items-center text-center py-8 px-4 gap-4">
@@ -101,12 +105,12 @@ function MarketData() {
           <input
             ref={fileInput}
             type="file"
+            multiple
             accept=".csv,.txt,.xlsx,.xls"
             className="hidden"
             data-testid="file-input"
             onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void upload(f);
+              if (e.target.files?.length) void uploadFiles(e.target.files);
               e.target.value = "";
             }}
           />
@@ -161,6 +165,7 @@ function MarketData() {
             <table className="w-full text-left text-xs" data-testid="dataset-table">
               <thead>
                 <tr className="border-b border-[#2a2d3a] text-[#9ca3af]">
+                  <th className="pb-3 font-semibold">File</th>
                   <th className="pb-3 font-semibold">Timeframe</th>
                   <th className="pb-3 font-semibold">Range</th>
                   <th className="pb-3 font-semibold">Rows</th>
@@ -172,6 +177,7 @@ function MarketData() {
               <tbody>
                 {items.map((d) => (
                   <tr key={d.id} data-testid="dataset-row" className="border-b border-[#2a2d3a]/50">
+                    <td className="py-3 font-mono text-[#e4e4e7]">{datasetLabel(d.original_file_path, d.id)}</td>
                     <td className="py-3 font-mono">{d.timeframe}</td>
                     <td className="py-3">
                       {dateTime(d.start_date)} → {dateTime(d.end_date)}
