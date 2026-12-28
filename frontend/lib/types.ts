@@ -173,6 +173,75 @@ export interface ChallengeMonteCarlo {
   worst_total_loss_p95: number;
 }
 
+export interface PropScalePoint {
+  scale: number;
+  pass_probability: number;
+  daily_breach_probability: number;
+  total_breach_probability: number;
+  breach_probability: number;
+  incomplete_probability: number;
+  median_days_to_pass: number | null;
+  avg_loss_pct: number;
+  p95_loss_pct: number;
+}
+
+export interface PropDirectionSide {
+  count: number;
+  win_rate: number;
+  net_pnl: number;
+  profit_factor: number | null;
+  avg_quantity: number;
+}
+
+export interface PropRiskPlan {
+  verdict: "negative_edge" | "scale_down" | "scale_up" | "optimal_near_baseline";
+  headline: string;
+  has_positive_edge: boolean;
+  edge_stats: {
+    win_rate: number;
+    avg_win_pct: number;
+    avg_loss_pct: number;
+    p95_loss_pct: number;
+    worst_loss_pct: number;
+    payoff_ratio: number | null;
+    breakeven_win_rate: number | null;
+    profit_factor: number | null;
+    expectancy_pct: number;
+    historical_max_losing_streak: number;
+    p95_losing_streak: number;
+  };
+  sizing: {
+    recommended_scale: number;
+    max_pass_scale: number;
+    funded_phase_scale: number;
+    recommended_pass_probability: number;
+    recommended_breach_probability: number;
+    baseline_pass_probability: number;
+    baseline_breach_probability: number;
+    target_avg_loss_pct: number;
+    target_avg_loss_usd: number;
+    target_p95_loss_pct: number;
+    target_p95_loss_usd: number;
+  };
+  guardrails: {
+    daily_stop_pct: number;
+    daily_stop_usd: number;
+    max_losses_per_day: number;
+    derisk_drawdown_pct: number;
+    derisk_drawdown_usd: number;
+    recovery_drawdown_pct: number;
+    recovery_drawdown_usd: number;
+    losses_to_breach_total_at_1x: number | null;
+    losses_to_breach_total_at_recommended: number | null;
+  };
+  direction_summary?: {
+    long?: PropDirectionSide;
+    short?: PropDirectionSide;
+  } | null;
+  scale_sweep: PropScalePoint[];
+  action_items: string[];
+}
+
 export interface PropSimulation {
   id: string;
   prop_firm_profile_id: string | null;
@@ -181,6 +250,7 @@ export interface PropSimulation {
     profile: { name: string; account_size: number; trailing_drawdown: boolean };
     historical_replay: ChallengeReplay;
     monte_carlo: ChallengeMonteCarlo;
+    risk_plan?: PropRiskPlan;
     warnings: string[];
     assumptions: string[];
   };

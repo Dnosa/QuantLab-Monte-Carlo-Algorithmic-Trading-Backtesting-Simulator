@@ -75,7 +75,7 @@ function MonteCarlo() {
                 <select className={inputClass} value={chosen} onChange={(e) => setRunId(e.target.value)} data-testid="mc-run-select">
                   {eligible.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {dateTime(r.completed_at)} · {r.results.metrics.num_trades} trades
+                      {r.results.strategy_type} · {r.results.metrics.num_trades} trades · {dateTime(r.completed_at)}
                     </option>
                   ))}
                 </select>

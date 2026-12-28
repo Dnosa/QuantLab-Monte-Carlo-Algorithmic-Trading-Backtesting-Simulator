@@ -11,7 +11,7 @@ import api from "@/lib/api";
 import { useBacktestRuns, usePropProfiles } from "@/lib/hooks";
 import { dateTime, money, num, pct } from "@/lib/format";
 import type { PropSimulation } from "@/lib/types";
-import { Building2, Play, Plus, Trash2 } from "lucide-react";
+import { Building2, Play, Plus, ShieldCheck, Trash2 } from "lucide-react";
 
 const OUTCOME_LABEL: Record<string, string> = {
   passed: "Passed",
@@ -223,7 +223,7 @@ const chosenRun = runId || eligible[0]?.id || "";
                   <select className={inputClass} value={chosenRun} onChange={(e) => setRunId(e.target.value)} aria-label="Backtest run">
                     {eligible.map((r) => (
                       <option key={r.id} value={r.id}>
-                        {dateTime(r.completed_at)} · {r.results.metrics.num_trades} trades
+                        {r.results.strategy_type} · {r.results.metrics.num_trades} trades · {dateTime(r.completed_at)}
                       </option>
                     ))}
                   </select>
@@ -314,6 +314,135 @@ const chosenRun = runId || eligible[0]?.id || "";
                   layout={{ showlegend: false, yaxis: { ticksuffix: "%" }, hovermode: "closest" }}
                 />
               </Card>
+
+              {d.risk_plan && (
+                <>
+                  <Card
+                    title="Prop-Firm Risk Management Plan"
+                    subtitle={d.risk_plan.headline}
+                    icon={<ShieldCheck className="w-4 h-4" />}
+                  >
+                    <div className="space-y-4 text-xs" data-testid="prop-risk-plan">
+                      {!d.risk_plan.has_positive_edge && (
+                        <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-[#ef4444]">
+                          Negative expectancy ({pct(d.risk_plan.edge_stats.expectancy_pct)} per trade, Profit Factor{" "}
+                          {num(d.risk_plan.edge_stats.profit_factor)}). Improve entry/filter rules before deploying on a
+                          paid challenge; lot sizing below shows survival-safe guardrails once edge is positive.
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="p-3 rounded-lg bg-[#0f1117] border border-[#2a2d3a]">
+                          <div className="text-[11px] text-[#6b7280] uppercase">Recommended Size Scale</div>
+                          <div className="text-lg font-bold font-mono text-[#10b981] mt-0.5" data-testid="rec-scale">
+                            {d.risk_plan.sizing.recommended_scale.toFixed(2)}x
+                          </div>
+                          <div className="text-[#9ca3af] mt-1">
+                            Avg loss: {pct(d.risk_plan.sizing.target_avg_loss_pct)} ({money(d.risk_plan.sizing.target_avg_loss_usd, 0)})
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-[#0f1117] border border-[#2a2d3a]">
+                          <div className="text-[11px] text-[#6b7280] uppercase">Daily Circuit Breaker</div>
+                          <div className="text-lg font-bold font-mono text-[#f59e0b] mt-0.5">
+                            -{pct(d.risk_plan.guardrails.daily_stop_pct)} ({money(-d.risk_plan.guardrails.daily_stop_usd, 0)})
+                          </div>
+                          <div className="text-[#9ca3af] mt-1">
+                            Or max {d.risk_plan.guardrails.max_losses_per_day} losing trade(s) / day
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-[#0f1117] border border-[#2a2d3a]">
+                          <div className="text-[11px] text-[#6b7280] uppercase">50% De-Risk Trigger</div>
+                          <div className="text-lg font-bold font-mono text-[#e4e4e7] mt-0.5">
+                            -{pct(d.risk_plan.guardrails.derisk_drawdown_pct)} ({money(-d.risk_plan.guardrails.derisk_drawdown_usd, 0)})
+                          </div>
+                          <div className="text-[#9ca3af] mt-1">
+                            Cut to {(d.risk_plan.sizing.recommended_scale * 0.5).toFixed(2)}x until &gt; -{pct(d.risk_plan.guardrails.recovery_drawdown_pct)}
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-[#0f1117] border border-[#2a2d3a]">
+                          <div className="text-[11px] text-[#6b7280] uppercase">Losing-Streak Runway</div>
+                          <div className="text-lg font-bold font-mono text-[#e4e4e7] mt-0.5">
+                            {d.risk_plan.guardrails.losses_to_breach_total_at_recommended ?? "—"} losses
+                          </div>
+                          <div className="text-[#9ca3af] mt-1">
+                            vs 95th-pct streak: {d.risk_plan.edge_stats.p95_losing_streak} · Funded: {d.risk_plan.sizing.funded_phase_scale.toFixed(2)}x
+                          </div>
+                        </div>
+                      </div>
+
+                      {d.risk_plan.direction_summary &&
+                        (d.risk_plan.direction_summary.long || d.risk_plan.direction_summary.short) && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {(["long", "short"] as const).map((side) => {
+                              const s = d.risk_plan?.direction_summary?.[side];
+                              if (!s) return null;
+                              return (
+                                <div key={side} className="p-3 rounded-lg bg-[#0f1117] border border-[#2a2d3a] flex items-center justify-between">
+                                  <div>
+                                    <span className="uppercase font-semibold text-[#e4e4e7]">{side}</span>{" "}
+                                    <span className="text-[#9ca3af]">({s.count} trades · win {pct(s.win_rate, 1)} · PF {num(s.profit_factor)})</span>
+                                  </div>
+                                  <div className={`font-mono font-semibold ${s.net_pnl >= 0 ? "text-[#10b981]" : "text-[#ef4444]"}`}>
+                                    {money(s.net_pnl)}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                      <ul className="list-disc pl-5 space-y-1.5 text-[#e4e4e7] leading-relaxed">
+                        {d.risk_plan.action_items.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </Card>
+
+                  <Card
+                    title="Position-Size Multiplier Optimization"
+                    subtitle="Pass probability vs account breach probability across lot-size multipliers (1.00x = tested backtest/MT5 size)"
+                  >
+                    <PlotlyChart
+                      testId="prop-scale-chart"
+                      height={260}
+                      data={[
+                        {
+                          type: "scatter",
+                          mode: "lines+markers",
+                          name: "Pass %",
+                          x: d.risk_plan.scale_sweep.map((pt) => `${pt.scale.toFixed(2)}x`),
+                          y: d.risk_plan.scale_sweep.map((pt) => pt.pass_probability * 100),
+                          line: { color: "#10b981", width: 2 },
+                        },
+                        {
+                          type: "scatter",
+                          mode: "lines+markers",
+                          name: "Total Breach % (Daily + Max DD)",
+                          x: d.risk_plan.scale_sweep.map((pt) => `${pt.scale.toFixed(2)}x`),
+                          y: d.risk_plan.scale_sweep.map((pt) => pt.breach_probability * 100),
+                          line: { color: "#ef4444", width: 2 },
+                        },
+                        {
+                          type: "scatter",
+                          mode: "lines+markers",
+                          name: "Daily Breach %",
+                          x: d.risk_plan.scale_sweep.map((pt) => `${pt.scale.toFixed(2)}x`),
+                          y: d.risk_plan.scale_sweep.map((pt) => pt.daily_breach_probability * 100),
+                          line: { color: "#f59e0b", width: 1.5, dash: "dot" },
+                        },
+                      ]}
+                      layout={{
+                        xaxis: { title: { text: "Lot / Position-Size Multiplier" } },
+                        yaxis: { ticksuffix: "%", range: [0, 100] },
+                      }}
+                    />
+                  </Card>
+                </>
+              )}
               <Card title="Modelling assumptions">
                 <ul className="list-disc pl-5 space-y-1 text-xs text-[#9ca3af]">
                   {d.assumptions.map((a, i) => <li key={i}>{a}</li>)}
