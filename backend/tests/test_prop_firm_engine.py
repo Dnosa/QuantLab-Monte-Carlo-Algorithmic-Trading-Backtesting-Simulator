@@ -6,6 +6,7 @@ import pytest
 from app.engine.prop_firm import (
     ChallengeRules,
     PropFirmInputError,
+    build_risk_plan,
     evaluate_paths,
     monte_carlo,
     replay,
@@ -125,3 +126,27 @@ def test_input_validation():
         monte_carlo([0], [0.01], rules())  # too few trades
     with pytest.raises(PropFirmInputError):
         monte_carlo([0, 1], [0.01, 0.02], rules(), method="magic")
+
+
+def test_risk_plan_recommends_scaling_down_overleveraged_positive_edge():
+    # Positive edge (+1% avg per trade) but huge 4% losses that breach 5% daily / 10% total at 1.0x
+    rets = [0.08, -0.04, 0.07, -0.04, -0.04, 0.08, -0.04, 0.07] * 5
+    days = [i // 2 for i in range(len(rets))]
+    plan = build_risk_plan(days, rets, rules(), num_simulations=400, seed=7)
+    assert plan["has_positive_edge"] is True
+    assert plan["sizing"]["recommended_scale"] < 1.0
+    assert plan["sizing"]["recommended_breach_probability"] < plan["sizing"]["baseline_breach_probability"]
+    assert plan["guardrails"]["daily_stop_pct"] < 0.05
+
+
+def test_risk_plan_flags_negative_edge_and_directional_drag():
+    rets = [-0.03, 0.04, -0.03, -0.03, 0.04, -0.03, -0.02, -0.02] * 4
+    days = list(range(len(rets)))
+    dir_sum = {
+        "long": {"count": 20, "win_rate": 0.40, "net_pnl": 3830.0, "profit_factor": 1.56, "avg_quantity": 0.4},
+        "short": {"count": 12, "win_rate": 0.08, "net_pnl": -5619.0, "profit_factor": 0.10, "avg_quantity": 0.4},
+    }
+    plan = build_risk_plan(days, rets, rules(), num_simulations=300, seed=3, direction_summary=dir_sum)
+    assert plan["has_positive_edge"] is False
+    assert plan["verdict"] == "negative_edge"
+    assert any("Directional filter opportunity" in item for item in plan["action_items"])

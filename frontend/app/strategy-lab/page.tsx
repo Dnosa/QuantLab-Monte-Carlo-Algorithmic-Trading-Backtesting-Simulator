@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import Card from "@/components/ui/Card";
-import { ArrowRight, FlaskConical, TrendingUp, Zap, Activity } from "lucide-react";
+import { ArrowRight, FlaskConical, TrendingUp, Zap, Activity, Upload, Code2 } from "lucide-react";
 
 const IMPLEMENTED_STRATEGIES = [
   {
@@ -91,6 +91,54 @@ export default function StrategyLabPage() {
             </Card>
           );
         })}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <Card
+          title="Option 1: Import Any MT5 EA or Trade History Report"
+          subtitle="Works immediately with any .mq5 / .ex5 EA or live account"
+          icon={<Upload className="w-4 h-4" />}
+        >
+          <div className="space-y-3 text-xs text-[#9ca3af] leading-relaxed">
+            <p>
+              Run your Expert Advisor in MetaTrader 5&apos;s Strategy Tester (or open your live/demo{" "}
+              <span className="text-[#e4e4e7]">Account History</span>), right-click the result, and choose{" "}
+              <span className="text-[#e4e4e7]">Report → Open XML (.xlsx)</span> or <span className="text-[#e4e4e7]">HTML (.html)</span>.
+            </p>
+            <p>
+              Upload that report in <span className="text-[#e4e4e7]">Backtesting → Import MT5 Results</span>. QuantLab
+              reconstructs every closed trade (including partial closes, commissions, and swaps) so you can immediately
+              run <span className="text-[#e4e4e7]">Monte Carlo</span>, <span className="text-[#e4e4e7]">Prop Firm Simulator</span>,{" "}
+              <span className="text-[#e4e4e7]">Strategy Comparison</span>, and <span className="text-[#e4e4e7]">PDF/Excel Reports</span>.
+            </p>
+            <Link
+              href="/backtesting"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3b82f6] hover:underline"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Import an MT5 Report now</span>
+            </Link>
+          </div>
+        </Card>
+
+        <Card
+          title="Option 2: Native Python Strategy Ports (.mq5 → Engine)"
+          subtitle="Bar-by-bar simulation inside QuantLab on any uploaded OHLCV dataset"
+          icon={<Code2 className="w-4 h-4" />}
+        >
+          <div className="space-y-3 text-xs text-[#9ca3af] leading-relaxed">
+            <p>
+              Because MetaTrader&apos;s MQL5 runtime cannot execute natively inside Python, porting an{" "}
+              <span className="font-mono text-[#e4e4e7]">.mq5</span> strategy translates its indicator math, entry/exit
+              rules, and SL/TP logic into <span className="font-mono text-[#e4e4e7]">backend/app/engine/ea_strategies.py</span>{" "}
+              and registers it in <span className="font-mono text-[#e4e4e7]">EA_STRATEGY_REGISTRY</span>.
+            </p>
+            <p>
+              Once registered, you can sweep its parameters directly inside QuantLab across all 33 Gold &amp; Forex
+              datasets without opening MetaTrader 5.
+            </p>
+          </div>
+        </Card>
       </div>
     </div>
   );

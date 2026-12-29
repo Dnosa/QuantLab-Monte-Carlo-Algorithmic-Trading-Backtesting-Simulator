@@ -35,7 +35,7 @@ class Strategy(BaseModel):
         nullable=False,
     )
     name: Mapped[str] = mapped_column(
-        String(150),
+        String(255),
         nullable=False,
         index=True,
     )

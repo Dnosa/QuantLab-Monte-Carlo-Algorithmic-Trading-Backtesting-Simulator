@@ -1,5 +1,6 @@
 """Backtest endpoints: run a strategy on a validated dataset and retrieve results."""
 
+import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
@@ -7,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +23,7 @@ from app.models.dataset import HistoricalDataset, ValidationStatus
 from app.models.strategy import Strategy
 from app.models.trade import Trade, TradeDirection
 from app.models.user import User
+from app.services.mt5_import import MT5_IMPORT_ASSUMPTIONS, MT5ImportError, parse_mt5_upload
 
 router = APIRouter()
 
@@ -88,6 +90,17 @@ def _downsample(n: int) -> np.ndarray:
     if n <= MAX_CURVE_POINTS:
         return np.arange(n)
     return np.unique(np.linspace(0, n - 1, MAX_CURVE_POINTS).astype(int))
+
+
+def _strategy_name(strategy_type: str, parameters: Dict[str, Any]) -> str:
+    """Deterministic strategy name guaranteed to fit within VARCHAR(150)."""
+    compact = json.dumps(parameters, sort_keys=True, separators=(",", ":"))
+    full = f"{strategy_type} {compact}"
+    if len(full) <= 140:
+        return full
+    digest = hashlib.sha1(compact.encode("utf-8")).hexdigest()[:10]
+    prefix = f"{strategy_type} [{digest}] "
+    return f"{prefix}{compact[: 139 - len(prefix)]}…"
 
 
 @router.post("/run", response_model=BacktestRunResponse, status_code=status.HTTP_201_CREATED,
@@ -160,7 +173,7 @@ async def run_backtest_endpoint(
     if ds.validation_status == ValidationStatus.WARNING:
         warnings.append("Dataset has validation warnings (e.g. gaps/duplicates); review before trusting results.")
 
-    name = f"{body.strategy_type} {json.dumps(body.parameters, sort_keys=True)}"
+    name = _strategy_name(body.strategy_type, body.parameters)
     strategy = (await db.execute(
         select(Strategy).where(Strategy.user_id == current_user.id, Strategy.name == name,
                                Strategy.strategy_type == body.strategy_type)
@@ -212,6 +225,123 @@ async def run_backtest_endpoint(
             direction=TradeDirection.LONG if t.direction > 0 else TradeDirection.SHORT,
             entry_price=t.entry_price, exit_price=t.exit_price, quantity=t.quantity,
             pnl=t.pnl, commission=t.commission, slippage=t.slippage_cost,
+        ))
+    await db.commit()
+    await db.refresh(run)
+    return BacktestRunResponse.model_validate(run)
+
+
+@router.post(
+    "/import-mt5",
+    response_model=BacktestRunResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Import a MetaTrader 5 Strategy Tester / History report (.xlsx, .html, .csv) as a backtest run",
+)
+async def import_mt5_endpoint(
+    file: UploadFile = File(..., description="MT5 report (.xlsx, .html, .htm) or closed-trade CSV (.csv)"),
+    initial_capital: Optional[float] = Form(None, gt=0, description="Optional override for initial deposit"),
+    strategy_name: Optional[str] = Form(None, max_length=100, description="Optional custom label for this EA/run"),
+    trading_days_per_year: float = Form(252.0, gt=0, le=366),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> BacktestRunResponse:
+    if not file.filename:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Filename is required")
+
+    raw = await file.read()
+    started = datetime.now(timezone.utc)
+    try:
+        parsed = parse_mt5_upload(
+            raw,
+            file.filename,
+            initial_capital=initial_capital,
+            strategy_name=strategy_name,
+            trading_days_per_year=trading_days_per_year,
+        )
+    except MT5ImportError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+    params: Dict[str, Any] = {
+        "source_file": file.filename,
+        "format": parsed.source_format,
+    }
+    if parsed.symbol:
+        params["symbol"] = parsed.symbol
+
+    s_type = parsed.strategy_label
+    name = _strategy_name(s_type, params)
+    strategy = (await db.execute(
+        select(Strategy).where(
+            Strategy.user_id == current_user.id,
+            Strategy.name == name,
+            Strategy.strategy_type == s_type,
+        )
+    )).scalars().first()
+    if strategy is None:
+        strategy = Strategy(
+            user_id=current_user.id,
+            name=name,
+            strategy_type=s_type,
+            parameters=params,
+        )
+        db.add(strategy)
+        await db.flush()
+
+    config = BacktestConfig(
+        strategy_id=strategy.id,
+        dataset_id=None,
+        user_id=current_user.id,
+        start_date=parsed.trades[0].entry_time.to_pydatetime(),
+        end_date=parsed.trades[-1].exit_time.to_pydatetime(),
+        initial_capital=parsed.initial_capital,
+        commission_rate=0.0,
+        slippage_rate=0.0,
+        settings={
+            "imported": True,
+            "source_format": parsed.source_format,
+            "trading_days_per_year": trading_days_per_year,
+        },
+    )
+    db.add(config)
+    await db.flush()
+
+    idx = _downsample(len(parsed.equity))
+    run = BacktestRun(
+        config_id=config.id,
+        user_id=current_user.id,
+        status=BacktestStatus.COMPLETED,
+        started_at=started,
+        completed_at=datetime.now(timezone.utc),
+        results={
+            "strategy_type": s_type,
+            "parameters": params,
+            "timeframe": "1d",
+            "bars_used": int(len(parsed.equity)),
+            "metrics": parsed.metrics,
+            "equity_curve": {
+                "timestamps": [parsed.equity.index[i].isoformat() for i in idx],
+                "values": [float(parsed.equity.iloc[i]) for i in idx],
+            },
+            "trade_returns": [t.return_pct for t in parsed.trades],
+            "warnings": parsed.warnings,
+            "assumptions": MT5_IMPORT_ASSUMPTIONS,
+        },
+    )
+    db.add(run)
+    await db.flush()
+
+    for t in parsed.trades:
+        db.add(Trade(
+            backtest_run_id=run.id,
+            entry_time=t.entry_time.to_pydatetime(),
+            exit_time=t.exit_time.to_pydatetime(),
+            direction=TradeDirection.LONG if t.direction > 0 else TradeDirection.SHORT,
+            entry_price=t.entry_price,
+            exit_price=t.exit_price,
+            quantity=t.quantity,
+            pnl=t.pnl,
+            commission=t.commission,
+            slippage=t.slippage_cost,
         ))
     await db.commit()
     await db.refresh(run)
@@ -296,7 +426,7 @@ async def run_backtest_async_endpoint(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown strategy_type '{body.strategy_type}'")
 
     start, end = _utc(body.start_date), _utc(body.end_date)
-    name = f"{body.strategy_type} {json.dumps(body.parameters, sort_keys=True)}"
+    name = _strategy_name(body.strategy_type, body.parameters)
     strategy = (await db.execute(
         select(Strategy).where(
             Strategy.user_id == current_user.id,

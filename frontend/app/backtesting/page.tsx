@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
@@ -12,7 +12,7 @@ import api from "@/lib/api";
 import { useBacktestRuns, useDatasets } from "@/lib/hooks";
 import { datasetLabel, dateTime, money, num, pct, signClass } from "@/lib/format";
 import type { AsyncBacktestResponse, BacktestRun, Trade } from "@/lib/types";
-import { BarChart3, Clock, History, Play, Sliders } from "lucide-react";
+import { BarChart3, Clock, History, Play, Sliders, Upload } from "lucide-react";
 
 type StrategyType = "sma_crossover" | "liquidity_sweep" | "yield_trend";
 
@@ -80,7 +80,46 @@ function Backtesting() {
   const [selected, setSelected] = useState<BacktestRun | null>(null);
   const [trades, setTrades] = useState<Trade[]>([]);
 
+  // MT5 Report / Trade History direct import state
+  const mt5FileRef = useRef<HTMLInputElement>(null);
+  const [mt5Name, setMt5Name] = useState("");
+  const [mt5Capital, setMt5Capital] = useState("");
+  const [mt5Busy, setMt5Busy] = useState(false);
+  const [mt5Error, setMt5Error] = useState<string | null>(null);
+
   const chosen = datasetId || usable[0]?.id || "";
+
+  function handleDatasetChange(newId: string) {
+    setDatasetId(newId);
+    const ds = usable.find((d) => d.id === newId);
+    const lbl = datasetLabel(ds?.original_file_path, ds?.id).toUpperCase();
+    if (lbl.includes("GOLD") || lbl.includes("XAU")) {
+      setLsPipSize("0.1");
+    } else if (lbl.includes("JPY")) {
+      setLsPipSize("0.01");
+    } else if (ds) {
+      setLsPipSize("0.0001");
+    }
+  }
+
+  async function importMt5File(file: File) {
+    setMt5Busy(true);
+    setMt5Error(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      if (mt5Name.trim()) form.append("strategy_name", mt5Name.trim());
+      if (mt5Capital.trim()) form.append("initial_capital", mt5Capital.trim());
+      form.append("trading_days_per_year", days || "252");
+      const { data } = await api.upload<BacktestRun>("/backtests/import-mt5", form);
+      setSelected(data);
+      await runs.reload();
+    } catch (err) {
+      setMt5Error(err instanceof Error ? err.message : "MT5 import failed");
+    } finally {
+      setMt5Busy(false);
+    }
+  }
 
   // Poll a queued background Celery backtest until it completes or fails
   useEffect(() => {
@@ -226,7 +265,7 @@ function Backtesting() {
                 <select
                   className={inputClass}
                   value={chosen}
-                  onChange={(e) => setDatasetId(e.target.value)}
+                  onChange={(e) => handleDatasetChange(e.target.value)}
                   data-testid="dataset-select"
                 >
                   {usable.map((d) => (
@@ -394,6 +433,73 @@ function Backtesting() {
         </Card>
 
         <div className="lg:col-span-2 space-y-6">
+          <Card
+            title="Import MT5 Results"
+            subtitle="Upload an MT5 Strategy Tester or Account History report (.xlsx, .html, .csv) to use in Monte Carlo, Prop Firm Simulator, Risk Analysis & Reports"
+            icon={<Upload className="w-4 h-4" />}
+          >
+            <div className="space-y-3 text-xs" data-testid="mt5-import-card">
+              <p className="text-[#9ca3af]">
+                In MetaTrader 5: open <span className="text-[#e4e4e7]">Strategy Tester → Backtest</span> (or{" "}
+                <span className="text-[#e4e4e7]">Toolbox → History</span>), right-click →{" "}
+                <span className="text-[#e4e4e7]">Report → Open XML (.xlsx)</span> or <span className="text-[#e4e4e7]">HTML (.html)</span>, then upload the saved report below.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <Field label="Strategy / EA label (optional)">
+                  <input
+                    className={inputClass}
+                    type="text"
+                    placeholder="Auto from MT5 report"
+                    value={mt5Name}
+                    onChange={(e) => setMt5Name(e.target.value)}
+                    aria-label="MT5 strategy label"
+                  />
+                </Field>
+                <Field label="Initial deposit override ($)">
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min={1}
+                    step="any"
+                    placeholder="Auto from MT5 report"
+                    value={mt5Capital}
+                    onChange={(e) => setMt5Capital(e.target.value)}
+                    aria-label="MT5 initial deposit"
+                  />
+                </Field>
+                <div>
+                  <input
+                    ref={mt5FileRef}
+                    type="file"
+                    accept=".xlsx,.html,.htm,.csv,.txt"
+                    className="hidden"
+                    data-testid="mt5-file-input"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void importMt5File(f);
+                      e.target.value = "";
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    className="w-full"
+                    isLoading={mt5Busy}
+                    leftIcon={<Upload className="w-3.5 h-3.5" />}
+                    onClick={() => mt5FileRef.current?.click()}
+                    data-testid="mt5-upload-btn"
+                  >
+                    Upload MT5 Report
+                  </Button>
+                </div>
+              </div>
+              {mt5Error && (
+                <p role="alert" className="text-xs text-[#ef4444]">
+                  {mt5Error}
+                </p>
+              )}
+            </div>
+          </Card>
+
           <Card title="Run history" subtitle="Click a run to inspect it" icon={<History className="w-4 h-4" />}>
             {runs.items.length === 0 ? (
               <p className="text-xs text-[#6b7280]" data-testid="no-runs">No backtests executed yet.</p>

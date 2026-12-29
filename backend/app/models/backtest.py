@@ -49,11 +49,11 @@ class BacktestConfig(BaseModel):
         index=True,
         nullable=False,
     )
-    dataset_id: Mapped[uuid.UUID] = mapped_column(
+    dataset_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("historical_datasets.id", ondelete="CASCADE"),
         index=True,
-        nullable=False,
+        nullable=True,
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),

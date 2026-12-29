@@ -15,6 +15,7 @@ from app.engine.prop_firm import (
     MAX_SIMULATIONS,
     ChallengeRules,
     PropFirmInputError,
+    build_risk_plan,
     monte_carlo,
     replay,
 )
@@ -138,6 +139,25 @@ async def delete_profile(profile_id: uuid.UUID, current_user: User = Depends(get
     await db.commit()
 
 
+def _direction_summary(trades: List[Trade]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for side in ("long", "short"):
+        pnls = [float(t.pnl) for t in trades if t.direction.value == side]
+        if not pnls:
+            continue
+        wins = [p for p in pnls if p > 0]
+        losses = [-p for p in pnls if p < 0]
+        gl = sum(losses)
+        out[side] = {
+            "count": len(pnls),
+            "win_rate": len(wins) / len(pnls),
+            "net_pnl": sum(pnls),
+            "profit_factor": (sum(wins) / gl) if gl > 0 else None,
+            "avg_quantity": sum(float(t.quantity) for t in trades if t.direction.value == side) / len(pnls),
+        }
+    return out
+
+
 @router.post("/simulate", response_model=SimulationOut, status_code=status.HTTP_201_CREATED,
              summary="Replay a backtest's trades against a challenge and estimate the pass probability")
 async def simulate(body: SimulateIn, current_user: User = Depends(get_current_user),
@@ -158,7 +178,7 @@ async def simulate(body: SimulateIn, current_user: User = Depends(get_current_us
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Profile not found")
 
     trades = (await db.execute(
-        select(Trade).where(Trade.backtest_run_id == run.id).order_by(Trade.entry_time, Trade.exit_time)
+        select(Trade).where(Trade.backtest_run_id == run.id).order_by(Trade.exit_time, Trade.entry_time)
     )).scalars().all()
     returns = run.results.get("trade_returns", [])
     if len(trades) != len(returns):
@@ -171,10 +191,20 @@ async def simulate(body: SimulateIn, current_user: User = Depends(get_current_us
     start = dates[0]
     days = [(d - start).days for d in dates]
     rules = _rules(profile)
+    dir_summary = _direction_summary(list(trades))
     try:
         hist = replay(days, returns, rules)
         mc = monte_carlo(days, returns, rules, num_simulations=body.num_simulations,
                          method=body.method, seed=body.seed)
+        risk_plan = build_risk_plan(
+            days,
+            returns,
+            rules,
+            num_simulations=min(body.num_simulations, 2000),
+            method=body.method,
+            seed=body.seed,
+            direction_summary=dir_summary,
+        )
     except PropFirmInputError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
 
@@ -194,6 +224,7 @@ async def simulate(body: SimulateIn, current_user: User = Depends(get_current_us
         },
         "historical_replay": hist,
         "monte_carlo": mc,
+        "risk_plan": risk_plan,
         "warnings": warnings,
         "assumptions": ASSUMPTIONS,
     }

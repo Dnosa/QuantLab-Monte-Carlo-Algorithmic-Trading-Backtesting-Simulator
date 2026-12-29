@@ -76,6 +76,11 @@
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - UPLOAD_DIR=/app/data/uploads
+      - PARQUET_DIR=/app/data/parquet
+    volumes:
+      - upload_data:/app/data/uploads
+      - parquet_data:/app/data/parquet
     depends_on:
       postgres:
         condition: service_healthy
